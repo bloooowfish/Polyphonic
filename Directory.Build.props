@@ -1,0 +1,6 @@
+<Project>
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'Polyphonic' or '$(MSBuildProjectName)' == 'Polyphonic.Tests'">
+    <Platform Condition="'$(Platform)' == '' and '$(MSBuildProjectName)' == 'Polyphonic'">x64</Platform>
+    <AppendPlatformToOutputPath>false</AppendPlatformToOutputPath>
+  </PropertyGroup>
+</Project>

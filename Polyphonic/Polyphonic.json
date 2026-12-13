@@ -1,0 +1,16 @@
+{
+  "Author": "bloooowfish",
+  "Name": "Polyphonic",
+  "Punchline": "6-string chord wheel, wide piano keyboard, and local polyphonic MIDI ensemble for FFXIV Performance.",
+  "Description": "Play FFXIV Performance with a 6-slot radial chord wheel across 5 pages, live chord modifiers, capo voicing solver, 37/61/88-key wide keyboard mode, and a built-in multi-track MIDI library player powered by a local custom .scd polyphonic mixer (with optional vanilla 50 ms network pacing).",
+  "ApplicableVersion": "any",
+  "RepoUrl": "https://github.com/bloooowfish/Polyphonic",
+  "Tags": [
+    "performance",
+    "music",
+    "guitar",
+    "piano",
+    "midi",
+    "bard"
+  ]
+}

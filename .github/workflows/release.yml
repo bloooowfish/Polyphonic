@@ -1,0 +1,111 @@
+name: Release
+run-name: Release ${{ github.ref_name }}
+
+on:
+  push:
+    tags:
+      - '*.*.*.*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build and publish
+    runs-on: windows-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Validate release tag
+        shell: pwsh
+        run: |
+          $version = $env:GITHUB_REF_NAME
+          if ($version -notmatch '^\d+\.\d+\.\d+\.\d+$') {
+            throw "Release tag must be a four-part numeric version. Received: $version"
+          }
+
+          "RELEASE_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "RELEASE_ASSET_NAME=Polyphonic-$version.zip" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Install Dalamud dev files
+        shell: pwsh
+        run: |
+          $devPath = Join-Path $env:APPDATA 'XIVLauncher\addon\Hooks\dev'
+          New-Item -ItemType Directory -Force $devPath | Out-Null
+          $archivePath = Join-Path $env:RUNNER_TEMP 'dalamud.zip'
+          Invoke-WebRequest -Uri 'https://goatcorp.github.io/dalamud-distrib/stg/latest.zip' -OutFile $archivePath
+          Expand-Archive -Path $archivePath -DestinationPath $devPath -Force
+
+      - name: Restore
+        shell: pwsh
+        run: dotnet restore .\Polyphonic.sln
+
+      - name: Test
+        shell: pwsh
+        run: dotnet test .\Polyphonic.Tests\Polyphonic.Tests.csproj -c Debug --no-restore
+
+      - name: Build release package
+        shell: pwsh
+        run: dotnet build .\Polyphonic\Polyphonic.csproj -c Release -p:Platform=x64 -p:Version=$env:RELEASE_VERSION --no-restore
+
+      - name: Validate and stage release asset
+        shell: pwsh
+        run: |
+          $zipPath = Join-Path $env:GITHUB_WORKSPACE 'Polyphonic\bin\Release\Polyphonic\latest.zip'
+          if (-not (Test-Path -LiteralPath $zipPath)) {
+            throw "Build did not produce expected plugin package: $zipPath"
+          }
+
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $archive = [System.IO.Compression.ZipFile]::OpenRead($zipPath)
+          try {
+            $manifests = @(
+              $archive.Entries | Where-Object {
+                $_.FullName -match '\.json$' -and
+                $_.FullName -notmatch '\.deps\.json$' -and
+                -not [string]::IsNullOrWhiteSpace($_.Name)
+              }
+            )
+            if ($manifests.Count -ne 1) {
+              throw "Expected exactly one plugin manifest in $zipPath, found $($manifests.Count)."
+            }
+
+            $reader = [System.IO.StreamReader]::new($manifests[0].Open())
+            try {
+              $manifest = $reader.ReadToEnd() | ConvertFrom-Json
+            }
+            finally {
+              $reader.Dispose()
+            }
+          }
+          finally {
+            $archive.Dispose()
+          }
+
+          if ($manifest.InternalName -ne 'Polyphonic') {
+            throw "Unexpected plugin manifest InternalName: $($manifest.InternalName)"
+          }
+          if ($manifest.AssemblyVersion -ne $env:RELEASE_VERSION) {
+            throw "Plugin manifest AssemblyVersion $($manifest.AssemblyVersion) does not match release tag $env:RELEASE_VERSION."
+          }
+
+          $distPath = Join-Path $env:GITHUB_WORKSPACE 'dist'
+          New-Item -ItemType Directory -Force $distPath | Out-Null
+          $assetPath = Join-Path $distPath $env:RELEASE_ASSET_NAME
+          Copy-Item -LiteralPath $zipPath -Destination $assetPath -Force
+          "RELEASE_ASSET_PATH=$assetPath" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create $env:GITHUB_REF_NAME $env:RELEASE_ASSET_PATH --title "Polyphonic $env:RELEASE_VERSION" --notes "Polyphonic $env:RELEASE_VERSION"
