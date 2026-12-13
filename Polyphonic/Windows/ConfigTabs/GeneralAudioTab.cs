@@ -379,7 +379,7 @@ internal sealed class GeneralAudioTab
             changed = true;
         }
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("Clears consumed guitar/keyboard keys from FFXIV's input buffer while ARMED so Space (jump) or U/I/O/J/K/L do not open game menus.");
+            ImGui.SetTooltip("Clears consumed guitar/keyboard keys from FFXIV's input buffer while ARMED so Space (jump) or S/D/F/J/K/L do not open game menus.");
 
         var hideVanilla = this.configuration.HideVanillaPerformanceUiWhenArmed;
         if (ImGui.Checkbox("Hide Vanilla Performance UI When Armed", ref hideVanilla))

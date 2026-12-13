@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Dalamud.Game.ClientState.Keys;
 using Polyphonic.Core;
 using Polyphonic.Native;
 
@@ -423,6 +424,45 @@ public class PerformanceSignaturesTests
         Assert.False(coordinator.RuntimeState.IsUserPianoKeyActive(65));
         Assert.Equal(2, audio.StopAllPolyVoicesCalls);
         Assert.Equal(60u, audio.LastStopAllPolyVoicesFadeMs);
+    }
+
+    [Fact]
+    public void DefaultKeybinds_UseHomeRowSixKeyLayout_WithNoDuplicates()
+    {
+        var kb = new KeybindConfig();
+
+        Assert.Equal(VirtualKey.S, kb.String6);
+        Assert.Equal(VirtualKey.D, kb.String5);
+        Assert.Equal(VirtualKey.F, kb.String4);
+        Assert.Equal(VirtualKey.J, kb.String3);
+        Assert.Equal(VirtualKey.K, kb.String2);
+        Assert.Equal(VirtualKey.L, kb.String1);
+
+        Assert.Equal(VirtualKey.Q, kb.ModMinor);
+        Assert.Equal(VirtualKey.W, kb.ModDom7);
+        Assert.Equal(VirtualKey.E, kb.ModMaj7);
+        Assert.Equal(VirtualKey.R, kb.ModSus4);
+        Assert.Equal(VirtualKey.T, kb.ModAdd9);
+        Assert.Equal(VirtualKey.Y, kb.ModPower5);
+
+        Assert.Equal(VirtualKey.U, kb.HammerOn1);
+        Assert.Equal(VirtualKey.I, kb.HammerOn2);
+        Assert.Equal(VirtualKey.A, kb.PalmMute);
+
+        VirtualKey[] allDefaults =
+        [
+            kb.ChordSlot1, kb.ChordSlot2, kb.ChordSlot3, kb.ChordSlot4, kb.ChordSlot5, kb.ChordSlot6,
+            kb.PagePrev, kb.PageNext,
+            kb.ModMinor, kb.ModDom7, kb.ModMaj7, kb.ModSus4, kb.ModAdd9, kb.ModPower5,
+            kb.CapoDown, kb.CapoUp,
+            kb.String6, kb.String5, kb.String4, kb.String3, kb.String2, kb.String1,
+            kb.DownStrum, kb.UpStrum, kb.HammerOn1, kb.HammerOn2, kb.PalmMute,
+            kb.ArmToggle, kb.ModeToggle,
+        ];
+
+        Assert.Equal(29, allDefaults.Length);
+        Assert.DoesNotContain(VirtualKey.NO_KEY, allDefaults);
+        Assert.Equal(29, allDefaults.Distinct().Count());
     }
 
     private sealed class FakeNativeBridge : INativePerformanceBridge

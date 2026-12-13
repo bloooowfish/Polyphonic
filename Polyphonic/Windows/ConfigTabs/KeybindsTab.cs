@@ -55,7 +55,7 @@ internal sealed class KeybindsTab
         ImGui.TableHeadersRow();
 
         var kb = this.configuration.Keybinds;
-        DrawSectionHeader("Left-Hand Chord & Bank");
+        DrawSectionHeader("Chord Slots & Bank");
         this.DrawRow("Chord Slot I", "Slot1", kb.ChordSlot1, k => kb.ChordSlot1 = k);
         this.DrawRow("Chord Slot II", "Slot2", kb.ChordSlot2, k => kb.ChordSlot2 = k);
         this.DrawRow("Chord Slot III", "Slot3", kb.ChordSlot3, k => kb.ChordSlot3 = k);
@@ -75,7 +75,7 @@ internal sealed class KeybindsTab
         this.DrawRow("Capo -1", "CapoDown", kb.CapoDown, k => kb.CapoDown = k);
         this.DrawRow("Capo +1", "CapoUp", kb.CapoUp, k => kb.CapoUp = k);
 
-        DrawSectionHeader("Right-Hand Strings & Strum");
+        DrawSectionHeader("Strings, Strum & Articulations");
         this.DrawRow("String 6 (Low E)", "S6", kb.String6, k => kb.String6 = k);
         this.DrawRow("String 5 (A)", "S5", kb.String5, k => kb.String5 = k);
         this.DrawRow("String 4 (D)", "S4", kb.String4, k => kb.String4 = k);

@@ -18,31 +18,31 @@ public sealed class KeybindConfig
     public VirtualKey PageNext { get; set; } = VirtualKey.X;
 
     // Live quality modifiers
-    public VirtualKey ModMinor { get; set; } = VirtualKey.F1;
-    public VirtualKey ModDom7 { get; set; } = VirtualKey.F2;
-    public VirtualKey ModMaj7 { get; set; } = VirtualKey.F3;
-    public VirtualKey ModSus4 { get; set; } = VirtualKey.F4;
-    public VirtualKey ModAdd9 { get; set; } = VirtualKey.F5;
-    public VirtualKey ModPower5 { get; set; } = VirtualKey.F6;
+    public VirtualKey ModMinor { get; set; } = VirtualKey.Q;
+    public VirtualKey ModDom7 { get; set; } = VirtualKey.W;
+    public VirtualKey ModMaj7 { get; set; } = VirtualKey.E;
+    public VirtualKey ModSus4 { get; set; } = VirtualKey.R;
+    public VirtualKey ModAdd9 { get; set; } = VirtualKey.T;
+    public VirtualKey ModPower5 { get; set; } = VirtualKey.Y;
 
     // Capo adjustments
     public VirtualKey CapoDown { get; set; } = VirtualKey.OEM_MINUS;
     public VirtualKey CapoUp { get; set; } = VirtualKey.OEM_PLUS;
 
-    // Right-hand string plucks (S6 = Low E .. S1 = High E)
-    public VirtualKey String6 { get; set; } = VirtualKey.J;
-    public VirtualKey String5 { get; set; } = VirtualKey.K;
-    public VirtualKey String4 { get; set; } = VirtualKey.L;
-    public VirtualKey String3 { get; set; } = VirtualKey.U;
-    public VirtualKey String2 { get; set; } = VirtualKey.I;
-    public VirtualKey String1 { get; set; } = VirtualKey.O;
+    // 6K home-row string plucks (S6 = Low E .. S1 = High E)
+    public VirtualKey String6 { get; set; } = VirtualKey.S;
+    public VirtualKey String5 { get; set; } = VirtualKey.D;
+    public VirtualKey String4 { get; set; } = VirtualKey.F;
+    public VirtualKey String3 { get; set; } = VirtualKey.J;
+    public VirtualKey String2 { get; set; } = VirtualKey.K;
+    public VirtualKey String1 { get; set; } = VirtualKey.L;
 
     // Strumming & articulations
     public VirtualKey DownStrum { get; set; } = VirtualKey.SPACE;
     public VirtualKey UpStrum { get; set; } = VirtualKey.H;
-    public VirtualKey HammerOn1 { get; set; } = VirtualKey.OEM_4;
-    public VirtualKey HammerOn2 { get; set; } = VirtualKey.OEM_6;
-    public VirtualKey PalmMute { get; set; } = VirtualKey.BACK;
+    public VirtualKey HammerOn1 { get; set; } = VirtualKey.U;
+    public VirtualKey HammerOn2 { get; set; } = VirtualKey.I;
+    public VirtualKey PalmMute { get; set; } = VirtualKey.A;
     public VirtualKey ArmToggle { get; set; } = VirtualKey.SCROLL;
     public VirtualKey ModeToggle { get; set; } = VirtualKey.OEM_3;
 
