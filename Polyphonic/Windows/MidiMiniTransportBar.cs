@@ -21,14 +21,15 @@ internal static class MidiMiniTransportBar
             if (!showWhenNoSong)
                 return;
 
-            ImGui.TextColored(UiPalette.Muted, "No MIDI loaded.");
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextColored(UiPalette.Muted, Loc.T("midi.lbl.no_song"));
             ImGui.SameLine();
-            if (ImGui.SmallButton($"MIDI Mixer...##{idPrefix}OpenMidiCfg"))
+            if (ImGui.Button($"{Loc.T("midi.btn.midi_studio")}##{idPrefix}OpenMidiCfg"))
                 openMidiTabAction?.Invoke();
             return;
         }
 
-        if (ImGui.SmallButton(seq.IsPlaying ? $"Pause##{idPrefix}MidiPlay" : $"Play##{idPrefix}MidiPlay"))
+        if (ImGui.Button(seq.IsPlaying ? $"{Loc.T("midi.btn.pause")}##{idPrefix}MidiPlay" : $"{Loc.T("midi.btn.play")}##{idPrefix}MidiPlay"))
         {
             if (seq.IsPlaying)
                 controller.PauseMidi();
@@ -37,30 +38,32 @@ internal static class MidiMiniTransportBar
         }
 
         ImGui.SameLine();
-        if (ImGui.SmallButton($"Stop##{idPrefix}MidiStop"))
+        if (ImGui.Button($"{Loc.T("midi.btn.stop")}##{idPrefix}MidiStop"))
             controller.StopMidiAndVoices();
 
         ImGui.SameLine();
         var posSec = (float)(seq.PositionMs / 1000.0);
         var durSec = MathF.Max(0.1f, (float)(seq.DurationMs / 1000.0));
         ImGui.SetNextItemWidth(seekWidth);
-        if (ImGui.SliderFloat($"##{idPrefix}MidiSeek", ref posSec, 0f, durSec, $"{posSec:F1}s / {durSec:F1}s"))
+        var timeDisplay = $"{Loc.FormatTime(posSec)} / {Loc.FormatTime(durSec)}";
+        if (ImGui.SliderFloat($"##{idPrefix}MidiSeek", ref posSec, 0f, durSec, timeDisplay))
             controller.SeekMidi(posSec * 1000.0);
 
         if (showSpeedSlider)
         {
             ImGui.SameLine();
             var speed = (float)seq.PlaybackSpeed;
-            ImGui.SetNextItemWidth(90f);
+            ImGui.SetNextItemWidth(PolyTheme.Px(85f));
             if (ImGui.SliderFloat($"##{idPrefix}MidiSpeed", ref speed, 0.25f, 4.0f, $"{speed:F2}x"))
                 seq.PlaybackSpeed = speed;
         }
 
         ImGui.SameLine();
+        ImGui.AlignTextToFramePadding();
         ImGui.TextColored(UiPalette.Muted, song.Title);
 
         ImGui.SameLine();
-        if (ImGui.SmallButton($"MIDI Mixer...##{idPrefix}MidiMixer"))
+        if (ImGui.Button($"{Loc.T("midi.btn.midi_studio")}##{idPrefix}MidiMixer"))
             openMidiTabAction?.Invoke();
     }
 }

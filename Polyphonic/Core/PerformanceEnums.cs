@@ -71,3 +71,27 @@ public enum LocalAudioBackend
     CustomScdMixer = 0,
     NativeSoundManager = 1,
 }
+
+public enum UiLanguage
+{
+    Auto = 0,
+    English = 1,
+    Korean = 2,
+    Japanese = 3,
+}
+
+public enum UiAccentPreset
+{
+    Rose = 0,
+    Blue = 1,
+    Mint = 2,
+    Violet = 3,
+    Amber = 4,
+}
+
+public enum ChordTransitionMode
+{
+    Seamless = 0,
+    SoftCrossfade = 1,
+    ImmediateDamp = 2,
+}

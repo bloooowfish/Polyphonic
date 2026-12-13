@@ -11,7 +11,7 @@ internal sealed partial class HudWindow
 
     private void DrawCollapsibleFretboard(ResolvedChord? resolved)
     {
-        if (!ImGui.CollapsingHeader("Fretboard Diagram (Frets 0-15)###HudFretboardHeader"))
+        if (!ImGui.CollapsingHeader($"{Loc.T("hud.fretboard.title")}###HudFretboardHeader"))
             return;
 
         var availWidth = MathF.Max(300f, ImGui.GetContentRegionAvail().X);
@@ -19,8 +19,8 @@ internal sealed partial class HudWindow
         var pos = ImGui.GetCursorScreenPos();
         var drawList = ImGui.GetWindowDrawList();
 
-        drawList.AddRectFilled(pos, new Vector2(pos.X + availWidth, pos.Y + boardHeight), ImGui.GetColorU32(new Vector4(0.08f, 0.07f, 0.06f, 0.94f)), 4f);
-        drawList.AddRect(pos, new Vector2(pos.X + availWidth, pos.Y + boardHeight), ImGui.GetColorU32(WedgeNormalBorder), 4f);
+        drawList.AddRectFilled(pos, new Vector2(pos.X + availWidth, pos.Y + boardHeight), PolyTheme.U32(PolyTheme.Sidebar), 6f);
+        drawList.AddRect(pos, new Vector2(pos.X + availWidth, pos.Y + boardHeight), PolyTheme.U32(PolyTheme.BorderStrong), 6f);
 
         const float leftPad = 32f;
         const float rightPad = 14f;

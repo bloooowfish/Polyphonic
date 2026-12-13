@@ -33,13 +33,14 @@ internal sealed partial class HudWindow
             {
                 ImGui.PushStyleColor(ImGuiCol.Button, MagentaActiveFill);
                 ImGui.PushStyleColor(ImGuiCol.ButtonHovered, MagentaActiveBorder);
+                ImGui.PushStyleColor(ImGuiCol.Text, PolyTheme.ContrastText(MagentaActiveFill));
             }
 
             if (ImGui.Button($"{slot.Roman}\n{slot.Label}##CompactSlot_{i}", new Vector2(btnW, 38f)))
                 this.controller.SelectChordSlot(i);
 
             if (isActive)
-                ImGui.PopStyleColor(2);
+                ImGui.PopStyleColor(3);
         }
 
         ImGui.Spacing();
@@ -121,8 +122,8 @@ internal sealed partial class HudWindow
             var sNum = PitchConstants.StringCount - hoveredStringIdx;
             var sKey = FormatVirtualKeyShort(this.configuration.Keybinds.GetStringKey(hoveredStringIdx));
             ImGui.SetTooltip(resolved is not null && !resolvedStr.IsMuted
-                ? $"String {sNum} [{sKey}]: {resolvedStr.NoteName} (Fret {resolvedStr.Fret})\nDrag-swipe to strum · Right-click to mute."
-                : $"String {sNum} [{sKey}]: Muted (x)\nDrag-swipe to strum · Right-click to mute.");
+                ? Loc.Tf("hud.compact.string_tip", sNum, sKey, resolvedStr.NoteName, resolvedStr.Fret)
+                : Loc.Tf("hud.compact.string_muted_tip", sNum, sKey));
         }
     }
 
@@ -220,13 +221,13 @@ internal sealed partial class HudWindow
             ImGui.GetColorU32(isMuted ? StringMutedColor : MagentaActiveBorder),
             numText);
 
+        var keyShort = FormatVirtualKeyShort(this.configuration.Keybinds.GetStringKey(stringIdx));
         var noteLabel = !hasChord
             ? "-"
             : isMuted
                 ? "x"
-                : (rs.MappedMidi is >= PitchConstants.MinMidi and <= PitchConstants.MaxMidi
-                    ? $"{rs.NoteName}[{rs.FfxivOffset:D2}]"
-                    : $"{rs.NoteName}[EXT]");
+                : rs.NoteName;
+        var keycapTag = string.IsNullOrEmpty(keyShort) || keyShort == "-" ? string.Empty : $" [{keyShort}]";
 
         var foldBadge = string.Empty;
         if (hasChord && !isMuted && rs.FoldDirection != 0)
@@ -234,7 +235,8 @@ internal sealed partial class HudWindow
 
         var noteTextWidth = ImGui.CalcTextSize(noteLabel).X;
         var foldTextWidth = string.IsNullOrEmpty(foldBadge) ? 0f : ImGui.CalcTextSize(foldBadge).X;
-        var rightReserve = (compactInner ? 58f : 74f);
+        var keycapWidth = string.IsNullOrEmpty(keycapTag) ? 0f : ImGui.CalcTextSize(keycapTag).X;
+        var rightReserve = compactInner ? 62f : 76f;
         var lineStartX = xLeft + 18f;
         var lineEndX = MathF.Max(lineStartX + 24f, xRight - rightReserve);
 
@@ -284,6 +286,13 @@ internal sealed partial class HudWindow
                 new Vector2(labelPos.X + noteTextWidth + foldTextWidth, yCenter - 7f),
                 ImGui.GetColorU32(UiPalette.HammerOn),
                 " H");
+        }
+        else if (!string.IsNullOrEmpty(keycapTag) && labelPos.X + noteTextWidth + keycapWidth <= xRight)
+        {
+            drawList.AddText(
+                new Vector2(labelPos.X + noteTextWidth, yCenter - 7f),
+                ImGui.GetColorU32(PolyTheme.TextFaint),
+                keycapTag);
         }
     }
 }

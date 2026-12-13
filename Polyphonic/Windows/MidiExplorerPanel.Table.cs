@@ -25,15 +25,18 @@ internal sealed partial class MidiExplorerPanel
 
     private void DrawContentPane(MidiSong? loadedSong)
     {
-        if (ImGui.BeginChild("MidiExplorerContent", Vector2.Zero, true))
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, PolyTheme.Px(6f, 6f));
+        if (ImGui.BeginChild("MidiExplorerContent", Vector2.Zero, true, ImGuiWindowFlags.AlwaysUseWindowPadding))
         {
             if (this.viewMode == ExplorerViewMode.Folder && !this.browser.HasValidDirectory)
             {
-                ImGui.TextColored(UiPalette.Warn, "Set or browse to a valid MIDI folder above.");
+                ImGui.AlignTextToFramePadding();
+                ImGui.TextColored(UiPalette.Warn, Loc.T("explorer.empty.invalid_dir"));
                 ImGui.SameLine();
-                if (ImGui.SmallButton("Choose Default MIDI Folder...##MidiPickEmpty"))
+                if (ImGui.Button($"{Loc.T("explorer.empty.choose_home")}##MidiPickEmpty"))
                     this.OpenSelectDefaultMidiFolderDialog();
                 ImGui.EndChild();
+                ImGui.PopStyleVar();
                 return;
             }
 
@@ -43,21 +46,23 @@ internal sealed partial class MidiExplorerPanel
                 var emptyText = this.viewMode switch
                 {
                     ExplorerViewMode.Favorites => string.IsNullOrWhiteSpace(this.searchQuery)
-                        ? "No favorite MIDI files yet. Click the star next to any MIDI file to save it here."
-                        : "No favorites match your search.",
+                        ? Loc.T("explorer.empty.favorites")
+                        : Loc.T("explorer.empty.favorites_search"),
                     ExplorerViewMode.Recent => string.IsNullOrWhiteSpace(this.searchQuery)
-                        ? "No recently played MIDI files yet."
-                        : "No recent MIDI files match your search.",
-                    _ => "No folders or .mid / .midi files match here.",
+                        ? Loc.T("explorer.empty.recent")
+                        : Loc.T("explorer.empty.recent_search"),
+                    _ => Loc.T("explorer.empty.folder"),
                 };
                 ImGui.TextColored(UiPalette.Muted, emptyText);
                 ImGui.EndChild();
+                ImGui.PopStyleVar();
                 return;
             }
 
             this.DrawEntriesTable(entries, loadedSong);
         }
         ImGui.EndChild();
+        ImGui.PopStyleVar();
     }
 
     private void DrawEntriesTable(IReadOnlyList<MidiBrowserEntry> entries, MidiSong? loadedSong)
@@ -74,16 +79,45 @@ internal sealed partial class MidiExplorerPanel
             return;
 
         var iconBtnSize = new Vector2(ImGui.GetFrameHeight());
-        var favColWidth = iconBtnSize.X + 8f;
-        var actionColWidth = (iconBtnSize.X * 2f) + 12f;
+        var favColWidth = iconBtnSize.X + PolyTheme.Px(12f);
+        var actionColWidth = (iconBtnSize.X * 2f) + PolyTheme.Px(14f);
+
+        var nameHeader = $"{Loc.T("explorer.col.name")}###MExpName";
+        var modHeader = $"{Loc.T("explorer.col.modified")}###MExpMod";
+        var sizeHeader = $"{Loc.T("explorer.col.size")}###MExpSize";
+        var actionHeader = $"{Loc.T("explorer.col.action")}###MExpAct";
 
         ImGui.TableSetupScrollFreeze(0, 1);
-        ImGui.TableSetupColumn("Fav", ImGuiTableColumnFlags.WidthFixed | ImGuiTableColumnFlags.NoSort | ImGuiTableColumnFlags.NoResize, favColWidth);
-        ImGui.TableSetupColumn("Name", ImGuiTableColumnFlags.WidthStretch | ImGuiTableColumnFlags.DefaultSort, 0f, (uint)MidiSortColumn.Name);
-        ImGui.TableSetupColumn("Modified", ImGuiTableColumnFlags.WidthFixed, 114f, (uint)MidiSortColumn.Modified);
-        ImGui.TableSetupColumn("Size", ImGuiTableColumnFlags.WidthFixed, 68f, (uint)MidiSortColumn.Size);
-        ImGui.TableSetupColumn("Action", ImGuiTableColumnFlags.WidthFixed | ImGuiTableColumnFlags.NoSort | ImGuiTableColumnFlags.NoResize, actionColWidth);
-        ImGui.TableHeadersRow();
+        ImGui.TableSetupColumn("###MExpFav", ImGuiTableColumnFlags.WidthFixed | ImGuiTableColumnFlags.NoSort | ImGuiTableColumnFlags.NoResize, favColWidth);
+        ImGui.TableSetupColumn(nameHeader, ImGuiTableColumnFlags.WidthStretch | ImGuiTableColumnFlags.DefaultSort, 0f, (uint)MidiSortColumn.Name);
+        ImGui.TableSetupColumn(modHeader, ImGuiTableColumnFlags.WidthFixed, PolyTheme.Px(114f), (uint)MidiSortColumn.Modified);
+        ImGui.TableSetupColumn(sizeHeader, ImGuiTableColumnFlags.WidthFixed, PolyTheme.Px(68f), (uint)MidiSortColumn.Size);
+        ImGui.TableSetupColumn(actionHeader, ImGuiTableColumnFlags.WidthFixed | ImGuiTableColumnFlags.NoSort | ImGuiTableColumnFlags.NoResize, actionColWidth);
+
+        ImGui.TableNextRow(ImGuiTableRowFlags.Headers);
+        ImGui.TableSetColumnIndex(0);
+        ImGui.TableHeader("##MExpFavHdr");
+        var hdrMin = ImGui.GetItemRectMin();
+        var hdrMax = ImGui.GetItemRectMax();
+        var starStr = FontAwesomeIcon.Star.ToIconString();
+        ImGui.PushFont(UiBuilder.IconFont);
+        var starSize = ImGui.CalcTextSize(starStr);
+        ImGui.GetWindowDrawList().AddText(
+            new Vector2((hdrMin.X + hdrMax.X - starSize.X) * 0.5f, (hdrMin.Y + hdrMax.Y - starSize.Y) * 0.5f),
+            PolyTheme.U32(UiPalette.FavoriteStar with { W = 0.85f }),
+            starStr);
+        ImGui.PopFont();
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip(Loc.T("explorer.col.fav"));
+
+        ImGui.TableSetColumnIndex(1);
+        ImGui.TableHeader(nameHeader);
+        ImGui.TableSetColumnIndex(2);
+        ImGui.TableHeader(modHeader);
+        ImGui.TableSetColumnIndex(3);
+        ImGui.TableHeader(sizeHeader);
+        ImGui.TableSetColumnIndex(4);
+        ImGui.TableHeader(actionHeader);
 
         entries = this.ApplyTableSortSpecs(entries);
 
@@ -149,14 +183,24 @@ internal sealed partial class MidiExplorerPanel
         var dirPinned = this.configuration.IsPinnedMidiFolder(entry.FullPath);
         if (dirPinned)
         {
+            var pinStr = FontAwesomeIcon.Thumbtack.ToIconString();
+            ImGui.PushFont(UiBuilder.IconFont);
+            var pinSize = ImGui.CalcTextSize(pinStr);
+            ImGui.PopFont();
+            var colW = ImGui.GetContentRegionAvail().X;
+            if (colW > pinSize.X)
+                ImGui.SetCursorPosX(ImGui.GetCursorPosX() + ((colW - pinSize.X) * 0.5f));
+            ImGui.AlignTextToFramePadding();
             this.DrawIconLabel(FontAwesomeIcon.Thumbtack, UiPalette.PinnedActive);
             if (ImGui.IsItemHovered())
-                ImGui.SetTooltip("Pinned folder");
+                ImGui.SetTooltip(Loc.T("explorer.tip.pinned_folder"));
         }
 
         ImGui.TableNextColumn();
+        ImGui.AlignTextToFramePadding();
         this.DrawIconLabel(FontAwesomeIcon.Folder, UiPalette.FolderIcon);
         ImGui.SameLine(0f, 6f);
+        ImGui.AlignTextToFramePadding();
         if (ImGui.Selectable($"{entry.DisplayName}##RowSel", false, ImGuiSelectableFlags.AllowDoubleClick))
         {
             if (ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left))
@@ -168,16 +212,19 @@ internal sealed partial class MidiExplorerPanel
         DrawDirectoryContextMenu(entry.FullPath, dirPinned, ref actions);
 
         ImGui.TableNextColumn();
+        ImGui.AlignTextToFramePadding();
         ImGui.TextColored(UiPalette.Muted, MidiLibraryBrowser.FormatModifiedTime(entry.LastWriteTimeUtc));
 
         ImGui.TableNextColumn();
+        ImGui.AlignTextToFramePadding();
         ImGui.TextColored(UiPalette.Muted, "-");
 
         ImGui.TableNextColumn();
+        CenterNextItemHorizontally(iconBtnSize.X);
         if (ImGuiComponents.IconButton("OpenDirBtn", FontAwesomeIcon.FolderOpen, iconBtnSize))
             actions.NavigateDir = entry.FullPath;
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("Open folder");
+            ImGui.SetTooltip(Loc.T("explorer.tip.open_folder"));
     }
 
     private void DrawMidiFileRow(
@@ -194,6 +241,8 @@ internal sealed partial class MidiExplorerPanel
         var isSelected = string.Equals(entry.FullPath, this.selectedFilePath, StringComparison.OrdinalIgnoreCase);
 
         ImGui.TableNextColumn();
+        CenterNextItemHorizontally(iconBtnSize.X);
+        ImGui.PushStyleVar(ImGuiStyleVar.FrameBorderSize, 0f);
         ImGui.PushStyleColor(ImGuiCol.Button, Vector4.Zero);
         ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(1f, 1f, 1f, 0.12f));
         ImGui.PushStyleColor(ImGuiCol.ButtonActive, new Vector4(1f, 1f, 1f, 0.22f));
@@ -201,8 +250,9 @@ internal sealed partial class MidiExplorerPanel
         if (ImGuiComponents.IconButton("FavStarBtn", FontAwesomeIcon.Star, iconBtnSize))
             actions.ToggleFavorite = entry.FullPath;
         ImGui.PopStyleColor(4);
+        ImGui.PopStyleVar();
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip(isFavorite ? "Remove from Favorites" : "Add to Favorites");
+            ImGui.SetTooltip(isFavorite ? Loc.T("explorer.tip.fav_remove") : Loc.T("explorer.tip.fav_add"));
 
         ImGui.TableNextColumn();
         var fileIcon = isLoaded && playingNow
@@ -212,6 +262,7 @@ internal sealed partial class MidiExplorerPanel
             ? UiPalette.Error
             : (isLoaded ? UiPalette.Ok : UiPalette.MidiFileIcon);
 
+        ImGui.AlignTextToFramePadding();
         this.DrawIconLabel(fileIcon, fileIconColor);
         ImGui.SameLine(0f, 6f);
 
@@ -224,6 +275,7 @@ internal sealed partial class MidiExplorerPanel
             ? $"{entry.DisplayName}##RowSel"
             : $"{entry.DisplayName}  [{entry.RelativeFolder}]##RowSel";
 
+        ImGui.AlignTextToFramePadding();
         if (ImGui.Selectable(rowLabel, isSelected || isLoaded, ImGuiSelectableFlags.AllowDoubleClick))
         {
             actions.SelectFile = entry.FullPath;
@@ -238,17 +290,20 @@ internal sealed partial class MidiExplorerPanel
             ImGui.PopStyleColor();
 
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip(isMissing ? $"{entry.FullPath}\n(File not found)" : entry.FullPath);
+            ImGui.SetTooltip(isMissing ? Loc.Tf("explorer.tip.file_missing", entry.FullPath) : entry.FullPath);
 
         this.DrawFileContextMenu(entry.FullPath, isMissing, isFavorite, ref actions);
 
         ImGui.TableNextColumn();
+        ImGui.AlignTextToFramePadding();
         ImGui.TextColored(UiPalette.Muted, MidiLibraryBrowser.FormatModifiedTime(entry.LastWriteTimeUtc));
 
         ImGui.TableNextColumn();
+        ImGui.AlignTextToFramePadding();
         ImGui.TextColored(isMissing ? UiPalette.Error : UiPalette.Muted, MidiLibraryBrowser.FormatFileSize(entry.FileSizeBytes));
 
         ImGui.TableNextColumn();
+        CenterNextItemHorizontally((iconBtnSize.X * 2f) + 3f);
         ImGui.BeginDisabled(isMissing);
         var showPauseIcon = isLoaded && playingNow;
         if (ImGuiComponents.IconButton("PlayRowBtn", showPauseIcon ? FontAwesomeIcon.Pause : FontAwesomeIcon.Play, iconBtnSize))
@@ -264,7 +319,7 @@ internal sealed partial class MidiExplorerPanel
             }
         }
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-            ImGui.SetTooltip(showPauseIcon ? "Pause" : "Load & Play");
+            ImGui.SetTooltip(showPauseIcon ? Loc.T("explorer.tip.pause_now") : Loc.T("explorer.tip.play_now"));
 
         ImGui.SameLine(0f, 3f);
         if (ImGuiComponents.IconButton("LoadRowBtn", FontAwesomeIcon.SlidersH, iconBtnSize))
@@ -273,8 +328,15 @@ internal sealed partial class MidiExplorerPanel
             actions.AutoPlay = false;
         }
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-            ImGui.SetTooltip("Load into Mixer (without playing)");
+            ImGui.SetTooltip(Loc.T("explorer.tip.load_mixer"));
         ImGui.EndDisabled();
+    }
+
+    private static void CenterNextItemHorizontally(float itemWidth)
+    {
+        var avail = ImGui.GetContentRegionAvail().X;
+        if (avail > itemWidth)
+            ImGui.SetCursorPosX(ImGui.GetCursorPosX() + ((avail - itemWidth) * 0.5f));
     }
 
     private static void DrawDirectoryContextMenu(string dirPath, bool dirPinned, ref PendingRowActions actions)
@@ -282,13 +344,13 @@ internal sealed partial class MidiExplorerPanel
         if (!ImGui.BeginPopupContextItem("RowCtx"))
             return;
 
-        if (ImGui.MenuItem("Open Folder"))
+        if (ImGui.MenuItem(Loc.T("explorer.ctx.open_folder")))
             actions.NavigateDir = dirPath;
-        if (ImGui.MenuItem(dirPinned ? "Unpin Folder" : "Pin Folder"))
+        if (ImGui.MenuItem(dirPinned ? Loc.T("explorer.ctx.unpin_folder") : Loc.T("explorer.ctx.pin_folder")))
             actions.PinFolder = dirPath;
-        if (ImGui.MenuItem("Set as Home (Default Folder)"))
+        if (ImGui.MenuItem(Loc.T("explorer.ctx.set_home")))
             actions.SetHomeFolder = dirPath;
-        if (ImGui.MenuItem("Open in Windows Explorer"))
+        if (ImGui.MenuItem(Loc.T("explorer.ctx.open_ext")))
             actions.OpenFolderExt = dirPath;
 
         ImGui.EndPopup();
@@ -299,29 +361,29 @@ internal sealed partial class MidiExplorerPanel
         if (!ImGui.BeginPopupContextItem("RowCtx"))
             return;
 
-        if (ImGui.MenuItem("Play Now", string.Empty, false, !isMissing))
+        if (ImGui.MenuItem(Loc.T("explorer.ctx.play_now"), string.Empty, false, !isMissing))
         {
             actions.LoadFile = filePath;
             actions.AutoPlay = true;
         }
-        if (ImGui.MenuItem("Load into Mixer", string.Empty, false, !isMissing))
+        if (ImGui.MenuItem(Loc.T("explorer.ctx.load_mixer"), string.Empty, false, !isMissing))
         {
             actions.LoadFile = filePath;
             actions.AutoPlay = false;
         }
         ImGui.Separator();
-        if (ImGui.MenuItem(isFavorite ? "Remove from Favorites" : "Add to Favorites"))
+        if (ImGui.MenuItem(isFavorite ? Loc.T("explorer.tip.fav_remove") : Loc.T("explorer.tip.fav_add")))
             actions.ToggleFavorite = filePath;
-        if (this.viewMode == ExplorerViewMode.Recent && ImGui.MenuItem("Remove from Recent"))
+        if (this.viewMode == ExplorerViewMode.Recent && ImGui.MenuItem(Loc.T("explorer.ctx.remove_recent")))
             actions.RemoveRecent = filePath;
 
         var parentDir = Path.GetDirectoryName(filePath);
         if (!string.IsNullOrEmpty(parentDir) && Directory.Exists(parentDir))
         {
             ImGui.Separator();
-            if (ImGui.MenuItem("Open Containing Folder"))
+            if (ImGui.MenuItem(Loc.T("explorer.ctx.open_containing")))
                 actions.NavigateDir = parentDir;
-            if (!isMissing && ImGui.MenuItem("Reveal in Windows Explorer"))
+            if (!isMissing && ImGui.MenuItem(Loc.T("explorer.ctx.reveal_ext")))
                 actions.RevealFile = filePath;
         }
 
@@ -373,7 +435,7 @@ internal sealed partial class MidiExplorerPanel
         if (actions.SetHomeFolder != null)
         {
             this.SetDefaultMidiDirectory(actions.SetHomeFolder, navigateToIt: false);
-            this.setStatusCallback($"Default MIDI folder saved: {actions.SetHomeFolder}", false);
+            this.setStatusCallback(Loc.Tf("explorer.status.home_saved", actions.SetHomeFolder), false);
         }
 
         if (actions.RevealFile != null)

@@ -75,7 +75,7 @@ internal sealed partial class MidiExplorerPanel : IDisposable
     {
         this.EnsureInitialized();
 
-        if (!ImGui.CollapsingHeader("MIDI Library Explorer###MidiExplorerHeader", ImGuiTreeNodeFlags.DefaultOpen))
+        if (!ImGui.CollapsingHeader($"{Loc.T("explorer.header")}###MidiExplorerHeader", ImGuiTreeNodeFlags.DefaultOpen))
             return;
 
         this.DrawNavigationBar();
@@ -102,7 +102,7 @@ internal sealed partial class MidiExplorerPanel : IDisposable
                 : Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments));
 
         this.fileDialogManager.OpenFolderDialog(
-            "Select Default MIDI Folder",
+            Loc.T("explorer.dialog.pick_home"),
             (ok, path) =>
             {
                 if (!ok || string.IsNullOrWhiteSpace(path))
@@ -110,7 +110,7 @@ internal sealed partial class MidiExplorerPanel : IDisposable
 
                 this.SetDefaultMidiDirectory(path, navigateToIt: true);
                 this.viewMode = ExplorerViewMode.Folder;
-                this.setStatusCallback($"Default MIDI folder saved: {path}", false);
+                this.setStatusCallback(Loc.Tf("explorer.status.home_saved", path), false);
             },
             startPath,
             isModal: true);

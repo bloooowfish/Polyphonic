@@ -230,7 +230,7 @@ public sealed class MidiSequencer
 
             var voiceKey = ((ev.TrackIndex + 10) << 8) | (mappedMidi & 0xFF);
             var velNorm = Math.Clamp(ev.Velocity / 127.0f, 0.15f, 1.0f);
-            var effVol = Math.Clamp(velNorm * trk.Volume, 0.0f, 1.0f);
+            var effVol = Math.Clamp(velNorm * Math.Clamp(trk.Volume, 0.0f, 2.0f), 0.0f, 2.0f);
 
             // Replace any active voice with the same voiceKey cleanly.
             for (var j = activeVoices.Count - 1; j >= 0; j--)

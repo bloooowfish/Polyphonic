@@ -8,19 +8,20 @@ internal sealed partial class HudWindow
 {
     private const float WheelOuterRadius = 166f;
     private const float WheelInnerRadius = 96f;
-    private const float WheelPadding = 12f;
-    private const int WedgeSegments = 18;
+    private const float WheelPadding = 14f;
+    private const float WedgeGapPx = 6f;
+    private const int WedgeSegments = 24;
 
-    private static readonly Vector4 MagentaActiveFill = new(0.86f, 0.16f, 0.54f, 0.86f);
-    private static readonly Vector4 MagentaActiveBorder = new(1.0f, 0.48f, 0.80f, 1.0f);
-    private static readonly Vector4 WedgeNormalFill = new(0.11f, 0.12f, 0.17f, 0.92f);
-    private static readonly Vector4 WedgeHoverFill = new(0.18f, 0.21f, 0.30f, 0.95f);
-    private static readonly Vector4 WedgeNormalBorder = new(0.34f, 0.37f, 0.46f, 0.85f);
+    private static Vector4 MagentaActiveFill => PolyTheme.Accent with { W = 0.88f };
+    private static Vector4 MagentaActiveBorder => PolyTheme.AccentHover;
+    private static Vector4 WedgeNormalFill => PolyTheme.Surface with { W = 0.94f };
+    private static Vector4 WedgeHoverFill => PolyTheme.SurfaceHover with { W = 0.96f };
+    private static Vector4 WedgeNormalBorder => PolyTheme.BorderStrong;
 
-    private static readonly Vector4 InnerBezelFill = new(0.07f, 0.08f, 0.11f, 0.96f);
-    private static readonly Vector4 InnerBezelBorder = new(0.90f, 0.32f, 0.66f, 0.85f);
-    private static readonly Vector4 StringIdleColor = new(0.88f, 0.42f, 0.68f, 0.78f);
-    private static readonly Vector4 StringActiveColor = new(1.0f, 0.58f, 0.84f, 1.0f);
+    private static Vector4 InnerBezelFill => PolyTheme.Sidebar with { W = 0.97f };
+    private static Vector4 InnerBezelBorder => PolyTheme.Accent with { W = 0.85f };
+    private static Vector4 StringIdleColor => Vector4.Lerp(PolyTheme.Accent, PolyTheme.TextMuted, 0.25f) with { W = 0.78f };
+    private static Vector4 StringActiveColor => Vector4.Lerp(PolyTheme.AccentHover, Vector4.One, 0.28f) with { W = 1.0f };
     private static readonly Vector4 StringMutedColor = new(0.45f, 0.47f, 0.52f, 0.55f);
     private static readonly Vector4 StringHoverBg = new(0.18f, 0.85f, 1.0f, 0.14f);
 
@@ -46,43 +47,57 @@ internal sealed partial class HudWindow
         var isCanvasHovered = ImGui.IsItemHovered();
         var mousePos = ImGui.GetMousePos();
 
+        // Subtle outer studio halo around the radial wheel.
+        drawList.AddCircleFilled(center, WheelOuterRadius + 6f, PolyTheme.U32(PolyTheme.Sidebar with { W = 0.55f }), 64);
+        drawList.AddCircle(center, WheelOuterRadius + 6f, PolyTheme.U32(PolyTheme.Border), 64, 1.2f);
+
         // Hit-test radial wedges (suppressed while actively pick-swiping across inner strings).
         var relVec = mousePos - center;
         var dist = relVec.Length();
         var hoveredWedge = -1;
         if (!this.pickSwipe.IsSwiping && isCanvasHovered && dist >= WheelInnerRadius && dist <= WheelOuterRadius)
         {
-            // Slot I (0) is centered at -90 deg (-PI/2), spanning [-120 deg, -60 deg].
             var angle = MathF.Atan2(relVec.Y, relVec.X);
             var shifted = angle + (2f * MathF.PI / 3f);
             shifted = ((shifted % (2f * MathF.PI)) + (2f * MathF.PI)) % (2f * MathF.PI);
             hoveredWedge = Math.Clamp((int)(shifted / (MathF.PI / 3f)), 0, PitchConstants.SlotsPerPage - 1);
         }
 
-        // Draw the 6 wedges clockwise starting from 12 o'clock.
+        // Draw the 6 wedges clockwise starting from 12 o'clock with parallel pixel-uniform gaps.
         const float startBase = -2f * MathF.PI / 3f;
         const float wedgeSpan = MathF.PI / 3f;
-        const float gapRad = 0.025f;
+        const float innerWedgeRadius = WheelInnerRadius + 4f;
+        var (inInset, outInset) = WheelGeometry.ComputeParallelWedgeInsets(innerWedgeRadius, WheelOuterRadius, WedgeGapPx);
 
         for (var i = 0; i < PitchConstants.SlotsPerPage; i++)
         {
             var slot = page.Slots[i];
             var isActive = i == state.ActiveSlotIndex;
             var isHovered = i == hoveredWedge;
-            var a0 = startBase + (i * wedgeSpan) + gapRad;
-            var a1 = startBase + ((i + 1) * wedgeSpan) - gapRad;
+            var rawStart = startBase + (i * wedgeSpan);
+            var rawEnd = startBase + ((i + 1) * wedgeSpan);
 
             var fillCol = ImGui.GetColorU32(
                 isActive ? MagentaActiveFill : (isHovered ? WedgeHoverFill : WedgeNormalFill));
             var borderCol = ImGui.GetColorU32(
                 isHovered ? UiPalette.CyanHover : (isActive ? MagentaActiveBorder : WedgeNormalBorder));
-            var borderThickness = isHovered ? 2.6f : (isActive ? 2.2f : 1.2f);
+            var borderThickness = isHovered ? 2.4f : (isActive ? 2.0f : 1.2f);
 
-            DrawAnnularWedge(drawList, center, WheelInnerRadius + 3f, WheelOuterRadius, a0, a1, fillCol, borderCol, borderThickness);
+            DrawAnnularWedge(
+                drawList,
+                center,
+                innerWedgeRadius,
+                WheelOuterRadius,
+                rawStart + inInset,
+                rawEnd - inInset,
+                rawStart + outInset,
+                rawEnd - outInset,
+                fillCol,
+                borderCol,
+                borderThickness);
 
-            // Draw Roman numeral and chord label inside wedge.
-            var midAngle = (a0 + a1) * 0.5f;
-            var midRadius = (WheelInnerRadius + WheelOuterRadius) * 0.5f;
+            var midAngle = (rawStart + rawEnd) * 0.5f;
+            var midRadius = (innerWedgeRadius + WheelOuterRadius) * 0.5f;
             var textCenter = center + new Vector2(MathF.Cos(midAngle), MathF.Sin(midAngle)) * midRadius;
 
             var romanSize = ImGui.CalcTextSize(slot.Roman);
@@ -90,24 +105,27 @@ internal sealed partial class HudWindow
             var romanPos = new Vector2(textCenter.X - (romanSize.X * 0.5f), textCenter.Y - romanSize.Y - 1f);
             var labelPos = new Vector2(textCenter.X - (labelSize.X * 0.5f), textCenter.Y + 1f);
 
-            drawList.AddText(romanPos, ImGui.GetColorU32(isActive ? new Vector4(1f, 1f, 1f, 1f) : UiPalette.Muted), slot.Roman);
-            drawList.AddText(labelPos, ImGui.GetColorU32(new Vector4(1f, 1f, 1f, 1f)), slot.Label);
+            var activeContrast = PolyTheme.ContrastText(MagentaActiveFill);
+            var romanCol = isActive ? activeContrast with { W = 0.86f } : UiPalette.Muted;
+            var labelCol = isActive ? activeContrast : PolyTheme.TextStrong;
+            drawList.AddText(romanPos, ImGui.GetColorU32(romanCol), slot.Roman);
+            drawList.AddText(labelPos, ImGui.GetColorU32(labelCol), slot.Label);
         }
 
         if (hoveredWedge >= 0)
         {
             var hoveredSlot = page.Slots[hoveredWedge];
             var keyText = FormatVirtualKeyShort(this.configuration.Keybinds.GetChordSlotKey(hoveredWedge));
-            ImGui.SetTooltip($"{hoveredSlot.Roman}: {hoveredSlot.Label} [{keyText}]\nFrets (S6..S1): {FormatFretsCompact(hoveredSlot.Frets)}");
+            ImGui.SetTooltip(Loc.Tf("hud.wheel.wedge_tip", hoveredSlot.Roman, hoveredSlot.Label, keyText, FormatFretsCompact(hoveredSlot.Frets)));
             if (ImGui.IsMouseClicked(ImGuiMouseButton.Left))
                 this.controller.SelectChordSlot(hoveredWedge);
         }
 
         // Draw inner GUITAR circular bezel.
-        drawList.AddCircleFilled(center, WheelInnerRadius, ImGui.GetColorU32(InnerBezelFill), 48);
-        drawList.AddCircle(center, WheelInnerRadius, ImGui.GetColorU32(InnerBezelBorder), 48, 2.0f);
+        drawList.AddCircleFilled(center, WheelInnerRadius, ImGui.GetColorU32(InnerBezelFill), 56);
+        drawList.AddCircle(center, WheelInnerRadius, ImGui.GetColorU32(InnerBezelBorder), 56, 2.0f);
 
-        var headerText = "GUITAR";
+        var headerText = resolved?.Label ?? Loc.T("hud.wheel.guitar");
         var headerSize = ImGui.CalcTextSize(headerText);
         drawList.AddText(
             new Vector2(center.X - (headerSize.X * 0.5f), center.Y - WheelInnerRadius + 10f),
@@ -154,7 +172,6 @@ internal sealed partial class HudWindow
                 compactInner: true);
         }
 
-        // Begin or continue guitar pick swipe inside inner bezel, or palm-mute on right-click.
         if (isCanvasHovered && dist < WheelInnerRadius)
         {
             if (ImGui.IsMouseClicked(ImGuiMouseButton.Left))
@@ -182,52 +199,52 @@ internal sealed partial class HudWindow
             {
                 var rangeTag = resolvedStr.MappedMidi is >= PitchConstants.MinMidi and <= PitchConstants.MaxMidi
                     ? $"Offset {resolvedStr.FfxivOffset:D2}"
-                    : $"MIDI {resolvedStr.MappedMidi}, Extended Local";
-                ImGui.SetTooltip($"String {sNum} [{sKey}]: {resolvedStr.NoteName} ({rangeTag}, Fret {resolvedStr.Fret})\nClick or drag-swipe across strings to pick · Right-click to mute.");
+                    : $"MIDI {resolvedStr.MappedMidi}, Ext";
+                ImGui.SetTooltip(Loc.Tf("hud.wheel.string_tip", sNum, sKey, resolvedStr.NoteName, rangeTag, resolvedStr.Fret));
             }
             else
             {
-                ImGui.SetTooltip($"String {sNum} [{sKey}]: Muted (x)\nClick or drag-swipe to pick · Right-click to mute.");
+                ImGui.SetTooltip(Loc.Tf("hud.wheel.string_muted_tip", sNum, sKey));
             }
         }
     }
 
-    private static void DrawAnnularWedge(
+    private static unsafe void DrawAnnularWedge(
         ImDrawListPtr drawList,
         Vector2 center,
         float innerR,
         float outerR,
-        float startAngle,
-        float endAngle,
+        float innerStartAngle,
+        float innerEndAngle,
+        float outerStartAngle,
+        float outerEndAngle,
         uint fillCol,
         uint borderCol,
         float borderThickness)
     {
-        var step = (endAngle - startAngle) / WedgeSegments;
-        for (var s = 0; s < WedgeSegments; s++)
+        Span<Vector2> outline = stackalloc Vector2[(WedgeSegments + 1) * 2];
+
+        for (var s = 0; s <= WedgeSegments; s++)
         {
-            var a0 = startAngle + (s * step);
-            var a1 = startAngle + ((s + 1) * step);
-            var cos0 = MathF.Cos(a0);
-            var sin0 = MathF.Sin(a0);
-            var cos1 = MathF.Cos(a1);
-            var sin1 = MathF.Sin(a1);
+            var t = s / (float)WedgeSegments;
+            var outA = outerStartAngle + ((outerEndAngle - outerStartAngle) * t);
+            var inA = innerStartAngle + ((innerEndAngle - innerStartAngle) * t);
 
-            var out0 = center + new Vector2(cos0, sin0) * outerR;
-            var out1 = center + new Vector2(cos1, sin1) * outerR;
-            var in1 = center + new Vector2(cos1, sin1) * innerR;
-            var in0 = center + new Vector2(cos0, sin0) * innerR;
+            var outPt = center + new Vector2(MathF.Cos(outA), MathF.Sin(outA)) * outerR;
+            var inPt = center + new Vector2(MathF.Cos(inA), MathF.Sin(inA)) * innerR;
 
-            drawList.AddQuadFilled(out0, out1, in1, in0, fillCol);
-            drawList.AddLine(out0, out1, borderCol, borderThickness);
-            drawList.AddLine(in0, in1, borderCol, borderThickness);
+            outline[s] = outPt;
+            outline[((WedgeSegments + 1) * 2) - 1 - s] = inPt;
+
+            if (s > 0)
+            {
+                var prevOut = outline[s - 1];
+                var prevIn = outline[((WedgeSegments + 1) * 2) - s];
+                drawList.AddQuadFilled(prevOut, outPt, inPt, prevIn, fillCol);
+            }
         }
 
-        var pInStart = center + new Vector2(MathF.Cos(startAngle), MathF.Sin(startAngle)) * innerR;
-        var pOutStart = center + new Vector2(MathF.Cos(startAngle), MathF.Sin(startAngle)) * outerR;
-        var pInEnd = center + new Vector2(MathF.Cos(endAngle), MathF.Sin(endAngle)) * innerR;
-        var pOutEnd = center + new Vector2(MathF.Cos(endAngle), MathF.Sin(endAngle)) * outerR;
-        drawList.AddLine(pInStart, pOutStart, borderCol, borderThickness);
-        drawList.AddLine(pInEnd, pOutEnd, borderCol, borderThickness);
+        fixed (Vector2* ptr = outline)
+            drawList.AddPolyline(ptr, outline.Length, borderCol, ImDrawFlags.Closed, borderThickness);
     }
 }

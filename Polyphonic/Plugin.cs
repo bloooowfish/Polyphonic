@@ -86,6 +86,13 @@ public sealed class Plugin : IDalamudPlugin
         this.configuration = PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
         this.configuration.Sanitize();
 
+        PolyTheme.SetAccent(this.configuration.AccentPreset);
+        Loc.Apply(
+            this.configuration.Language,
+            PluginInterface.UiLanguage,
+            ClientState.ClientLanguage.ToString());
+        PluginInterface.LanguageChanged += this.OnDalamudLanguageChanged;
+
         Log.Information(
             "Polyphonic initializing: Version={Version}, ConfigDirectory={ConfigDirectory}",
             PluginInterface.Manifest.AssemblyVersion,
@@ -140,6 +147,7 @@ public sealed class Plugin : IDalamudPlugin
         PluginInterface.UiBuilder.OpenConfigUi -= this.ToggleConfigUi;
         PluginInterface.UiBuilder.OpenMainUi -= this.ToggleMainUi;
         PluginInterface.UiBuilder.Draw -= this.windowSystem.Draw;
+        PluginInterface.LanguageChanged -= this.OnDalamudLanguageChanged;
 
         this.windowSystem.RemoveAllWindows();
         this.configWindow.Dispose();
@@ -202,6 +210,15 @@ public sealed class Plugin : IDalamudPlugin
     }
 
     private void ToggleConfigUi() => this.configWindow.Toggle();
+
+    private void OnDalamudLanguageChanged(string langCode)
+    {
+        if (this.configuration.Language != UiLanguage.Auto)
+            return;
+
+        Loc.Apply(UiLanguage.Auto, langCode, ClientState.ClientLanguage.ToString());
+        PolyWidgets.InvalidateCardHeights();
+    }
 
     private void OpenConfigUi() => this.configWindow.IsOpen = true;
 

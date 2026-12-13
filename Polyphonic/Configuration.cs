@@ -142,6 +142,10 @@ public sealed class Configuration : IPluginConfiguration
 
     public int Version { get; set; } = 1;
 
+    public UiLanguage Language { get; set; } = UiLanguage.Auto;
+
+    public UiAccentPreset AccentPreset { get; set; } = UiAccentPreset.Rose;
+
     public DispatchMode DispatchMode { get; set; } = DispatchMode.LocalPolyphonicHybrid;
 
     public LocalAudioBackend LocalAudioBackend { get; set; } = LocalAudioBackend.CustomScdMixer;
@@ -200,7 +204,11 @@ public sealed class Configuration : IPluginConfiguration
 
     public SustainMode SustainMode { get; set; } = SustainMode.LetRing;
 
-    public bool DampOnChordChange { get; set; } = true;
+    public ChordTransitionMode ChordTransition { get; set; } = ChordTransitionMode.Seamless;
+
+    public bool DampOnChordChange { get; set; } = false;
+
+    public int LetRingDecayMs { get; set; } = 3000;
 
     public int MaxSustainMs { get; set; } = 0;
 
@@ -236,6 +244,10 @@ public sealed class Configuration : IPluginConfiguration
 
     public void Sanitize()
     {
+        if (!Enum.IsDefined(Language))
+            Language = UiLanguage.Auto;
+        if (!Enum.IsDefined(AccentPreset))
+            AccentPreset = UiAccentPreset.Rose;
         Capo = Math.Clamp(Capo, -12, 24);
         if (!Enum.IsDefined(LocalAudioBackend))
             LocalAudioBackend = LocalAudioBackend.CustomScdMixer;
@@ -269,6 +281,9 @@ public sealed class Configuration : IPluginConfiguration
         AutoReleaseGateMs = Math.Clamp(AutoReleaseGateMs, 50, 10000);
         if (!Enum.IsDefined(SustainMode))
             SustainMode = SustainMode.LetRing;
+        if (!Enum.IsDefined(ChordTransition))
+            ChordTransition = ChordTransitionMode.Seamless;
+        LetRingDecayMs = LetRingDecayMs <= 0 ? 3000 : Math.Clamp(LetRingDecayMs, 400, 15000);
         MaxSustainMs = MaxSustainMs <= 0 ? 0 : Math.Clamp(MaxSustainMs, 500, 60000);
         ReleaseFadeMs = Math.Clamp(ReleaseFadeMs, 10, 3000);
         LocalVolume = Math.Clamp(LocalVolume, 0.0f, 2.0f);

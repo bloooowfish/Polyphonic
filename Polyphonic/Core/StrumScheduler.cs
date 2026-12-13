@@ -163,6 +163,21 @@ public sealed class StrumScheduler
                 var localWire = PitchConstants.MidiToExtendedWire(str.MappedMidi);
                 ScheduleLocalString(localDue, strIdx, localWire, effectiveGateMs);
             }
+
+            // Gently silence strings that are muted in the newly strummed chord so leftover bass notes do not clash.
+            for (var s = 0; s < PitchConstants.StringCount; s++)
+            {
+                if (!chord.Strings[s].IsMuted)
+                    continue;
+
+                for (var k = pendingLocal.Count - 1; k >= 0; k--)
+                {
+                    if (pendingLocal[k].StringIndex == s)
+                        pendingLocal.RemoveAt(k);
+                }
+
+                pendingLocal.Add(new ScheduledLocalEvent(nowMs, s, 0, IsStop: true));
+            }
         }
     }
 

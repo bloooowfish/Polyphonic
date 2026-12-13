@@ -1,5 +1,7 @@
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface;
+using Dalamud.Interface.Components;
 using Dalamud.Interface.Windowing;
 using Polyphonic.Core;
 
@@ -18,21 +20,29 @@ internal sealed class KeyboardWindow : Window, IDisposable
         IDispatchController controller,
         Action openConfigAction,
         Action openMidiTabAction)
-        : base("Polyphonic — Wide Keyboard###PolyphonicKeyboard", ImGuiWindowFlags.None, forceMainWindow: true)
+        : base("Polyphonic — Keyboard###PolyphonicKeyboard", ImGuiWindowFlags.None, forceMainWindow: true)
     {
         this.configuration = configuration;
         this.controller = controller;
         this.openConfigAction = openConfigAction;
         this.openMidiTabAction = openMidiTabAction;
 
-        this.Size = new Vector2(1140f, 265f);
+        this.Size = new Vector2(1140f, 285f);
         this.SizeCondition = ImGuiCond.FirstUseEver;
         this.SizeConstraints = new WindowSizeConstraints
         {
-            MinimumSize = new Vector2(560f, 180f),
-            MaximumSize = new Vector2(2400f, 520f),
+            MinimumSize = new Vector2(580f, 205f),
+            MaximumSize = new Vector2(2400f, 540f),
         };
     }
+
+    public override void PreDraw()
+    {
+        this.WindowName = $"{Loc.T("win.keyboard")}###PolyphonicKeyboard";
+        PolyTheme.PushForWindow();
+    }
+
+    public override void PostDraw() => PolyTheme.PopForWindow();
 
     public void Dispose() => this.ReleaseMousePianoKey();
 
@@ -40,6 +50,9 @@ internal sealed class KeyboardWindow : Window, IDisposable
 
     public override void Draw()
     {
+        PolyTheme.TitleBarAccent();
+        using var content = PolyTheme.WindowContent();
+
         var state = this.controller.RuntimeState;
         this.DrawToolbar(state);
         ImGui.Separator();
@@ -57,43 +70,106 @@ internal sealed class KeyboardWindow : Window, IDisposable
 
     private void DrawToolbar(PerformanceRuntimeState state)
     {
+        // Row 1: Input ON/OFF LED pill, Guitar/Keys segment, 37/61/88 span segment, Octave stepper, Stop, Config gear.
         var armKeyText = HudWindow.FormatVirtualKeyShort(this.configuration.Keybinds.ArmToggle);
         var armLabel = state.IsArmed
-            ? $"ARMED [{armKeyText}]##KbArm"
-            : $"DISARMED [{armKeyText}]##KbArm";
-
-        ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, 10f);
-        ImGui.PushStyleColor(ImGuiCol.Button, state.IsArmed ? UiPalette.ArmedBg : UiPalette.DisarmedBg);
-        ImGui.PushStyleColor(ImGuiCol.ButtonHovered, state.IsArmed ? UiPalette.ArmedHover : UiPalette.DisarmedHover);
-        if (ImGui.Button(armLabel))
-            this.controller.ToggleArmed();
-        ImGui.PopStyleColor(2);
-        ImGui.PopStyleVar();
-
-        if (ImGui.IsItemHovered())
+            ? Loc.Tf("common.input_on_short", armKeyText)
+            : Loc.Tf("common.input_off_short", armKeyText);
+        var perfText = state.IsPerforming ? Loc.T("common.perf_active") : Loc.T("common.perf_inactive");
+        if (PolyWidgets.StatusDotButton(
+                "##KbArm",
+                armLabel,
+                state.IsArmed,
+                PolyTheme.Success,
+                0f,
+                Loc.Tf("common.input_tip", perfText)))
         {
-            var perfText = state.IsPerforming ? "Perform mode active" : "Not in Perform mode";
-            ImGui.SetTooltip($"Toggle input capture ({perfText}).");
+            this.controller.ToggleArmed();
         }
 
-        ImGui.SameLine();
-        var modeKeyText = HudWindow.FormatVirtualKeyShort(this.configuration.Keybinds.ModeToggle);
-        ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.32f, 0.24f, 0.46f, 0.96f));
-        if (ImGui.Button($"Fret [{modeKeyText}]##KbToFret"))
+        ImGui.SameLine(0f, PolyTheme.Px(6f));
+        string[] playModeLabels = [Loc.T("mode.fret_short"), Loc.T("mode.keys_short")];
+        var playModeIdx = this.configuration.PlayMode == PlayMode.Keyboard ? 1 : 0;
+        if (PolyWidgets.SegmentedControl("##KbPlayModeSeg", playModeLabels, ref playModeIdx, PolyTheme.Px(124f)))
+        {
+            if (playModeIdx == 0)
+            {
+                this.ReleaseMousePianoKey();
+                this.controller.SetPlayMode(PlayMode.Fret);
+                this.configuration.Save();
+            }
+        }
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip(Loc.Tf("kb.tip.open_fret", HudWindow.FormatVirtualKeyShort(this.configuration.Keybinds.ModeToggle)));
+
+        ImGui.SameLine(0f, PolyTheme.Px(8f));
+        string[] spanLabels = [Loc.T("kb.span.37"), Loc.T("kb.span.61"), Loc.T("kb.span.88")];
+        var spanIdx = (int)this.configuration.KeyboardSpan;
+        if (PolyWidgets.SegmentedControl("##KbSpanSeg", spanLabels, ref spanIdx, PolyTheme.Px(120f)))
         {
             this.ReleaseMousePianoKey();
-            this.controller.SetPlayMode(PlayMode.Fret);
+            this.configuration.KeyboardSpan = (KeyboardSpan)spanIdx;
             this.configuration.Save();
         }
-        ImGui.PopStyleColor();
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("Switch back to Fret Mode (6-slot chord wheel + 6 strings).");
+            ImGui.SetTooltip(Loc.T("kb.tip.span"));
 
-        ImGui.SameLine();
+        var minOct = this.configuration.UnlockExtendedLocalRange ? -3 : -1;
+        var maxOct = this.configuration.UnlockExtendedLocalRange ? 3 : 1;
+
+        ImGui.SameLine(0f, PolyTheme.Px(8f));
+        var octSign = this.configuration.KeyboardOctaveShift > 0 ? "+" : string.Empty;
+        var octDelta = PolyWidgets.Stepper(
+            "##KbOctStepper",
+            Loc.Tf("kb.oct_lbl", octSign, this.configuration.KeyboardOctaveShift));
+        if (octDelta != 0)
+        {
+            this.configuration.KeyboardOctaveShift = Math.Clamp(this.configuration.KeyboardOctaveShift + octDelta, minOct, maxOct);
+            this.configuration.Save();
+        }
+
+        var iconBtnSize = new Vector2(ImGui.GetFrameHeight());
+        var stopText = Loc.T("kb.btn.stop");
+        var stopW = ImGui.CalcTextSize(stopText).X + (ImGui.GetStyle().FramePadding.X * 2f);
+        var rightTotalW = stopW + iconBtnSize.X + PolyTheme.Px(6f);
+        if (ImGui.GetContentRegionAvail().X > rightTotalW)
+            ImGui.SameLine(ImGui.GetWindowContentRegionMax().X - rightTotalW);
+        else
+            ImGui.SameLine(0f, PolyTheme.Px(8f));
+
+        if (ImGui.Button($"{stopText}##KbPanic"))
+            this.controller.TriggerPalmMute();
+
+        ImGui.SameLine(0f, PolyTheme.Px(4f));
+        if (ImGuiComponents.IconButton("KbOpenConfig", FontAwesomeIcon.Cog, iconBtnSize))
+            this.openConfigAction();
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip(Loc.T("common.open_config"));
+
+        // Row 2: Categorized Instrument picker, Poly/Vanilla, Sustain selector with tooltip, inline voice meter, glissando hint.
+        var preset = this.controller.ActivePreset;
+        var instruments = this.controller.NativeBridge.Instruments;
+        if (instruments.Count > 0)
+        {
+            if (PolyWidgets.InstrumentPicker("##KbInstPicker", instruments, this.configuration.SelectedInstrumentRowId, out var nextRowId, PolyTheme.Px(210f)))
+            {
+                this.controller.SetSelectedInstrument(nextRowId);
+                this.configuration.Save();
+            }
+        }
+        else
+        {
+            var instInfo = this.controller.NativeBridge.GetInstrument(this.configuration.SelectedInstrumentRowId);
+            var instName = instInfo?.Name ?? $"{preset.Instrument} (#{this.configuration.SelectedInstrumentRowId})";
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextColored(UiPalette.Muted, instName);
+        }
+
+        ImGui.SameLine(0f, PolyTheme.Px(8f));
         var isHybrid = this.configuration.DispatchMode == DispatchMode.LocalPolyphonicHybrid;
-        var modeLabel = isHybrid ? "Mode B: Hybrid##KbDispatchMode" : "Mode A: Native##KbDispatchMode";
+        var modeLabel = isHybrid ? Loc.T("mode.poly_short") : Loc.T("mode.vanilla_short");
         ImGui.PushStyleColor(ImGuiCol.Button, isHybrid ? UiPalette.ModeHybridBg : UiPalette.ModeNativeBg);
-        if (ImGui.Button(modeLabel))
+        if (ImGui.Button($"{modeLabel}##KbDispatchMode"))
         {
             var next = isHybrid ? DispatchMode.VanillaNetwork : DispatchMode.LocalPolyphonicHybrid;
             this.controller.SetDispatchMode(next);
@@ -101,108 +177,61 @@ internal sealed class KeyboardWindow : Window, IDisposable
         }
         ImGui.PopStyleColor();
         if (ImGui.IsItemHovered())
-        {
-            ImGui.SetTooltip(isHybrid
-                ? "Mode B: Local polyphonic SoundManager audio + >=50ms network pacing."
-                : "Mode A: 100% native PerfMgr local + network audio.");
-        }
+            ImGui.SetTooltip(Loc.T("hud.tip.dispatch_toggle"));
 
-        ImGui.SameLine();
-        var sustainLabel = this.configuration.SustainMode switch
+        ImGui.SameLine(0f, PolyTheme.Px(6f));
+        string[] sustainLabels =
+        [
+            Loc.T("mode.sustain.let_ring"),
+            Loc.T("mode.sustain.hold"),
+            Loc.T("mode.sustain.gate"),
+        ];
+        var sustainIdx = (int)this.configuration.SustainMode;
+        var sustainTip = this.configuration.SustainMode switch
         {
-            SustainMode.LetRing => "LetRing##KbSustain",
-            SustainMode.HoldToSustain => "Hold##KbSustain",
-            _ => "Gate##KbSustain",
+            SustainMode.LetRing => Loc.T("kb.tip.sustain_let_ring"),
+            SustainMode.HoldToSustain => Loc.T("kb.tip.sustain_hold"),
+            _ => Loc.Tf("kb.tip.sustain_gate", this.configuration.AutoReleaseGateMs),
         };
-        if (ImGui.Button(sustainLabel))
+        if (ImGui.GetContentRegionAvail().X >= PolyTheme.Px(390f))
         {
-            var nextSustain = (SustainMode)(((int)this.configuration.SustainMode + 1) % 3);
-            this.controller.SetSustainMode(nextSustain);
-            this.configuration.Save();
-        }
-        if (ImGui.IsItemHovered())
-        {
-            ImGui.SetTooltip(this.configuration.SustainMode switch
+            if (PolyWidgets.SegmentedControl("##KbSustainSeg", sustainLabels, ref sustainIdx, PolyTheme.Px(190f)))
             {
-                SustainMode.LetRing => "Sustain A (Let Ring): Notes hold while pressed.",
-                SustainMode.HoldToSustain => "Sustain B (Hold-to-Sustain): Notes sustain while held.",
-                _ => $"Sustain C (Fixed Gate): Fixed {this.configuration.AutoReleaseGateMs} ms gate.",
-            });
+                this.controller.SetSustainMode((SustainMode)sustainIdx);
+                this.configuration.Save();
+            }
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip(sustainTip);
+        }
+        else
+        {
+            if (ImGui.Button($"{sustainLabels[sustainIdx]}##KbSustain"))
+            {
+                var nextSustain = (SustainMode)(((int)this.configuration.SustainMode + 1) % 3);
+                this.controller.SetSustainMode(nextSustain);
+                this.configuration.Save();
+            }
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip(sustainTip);
         }
 
-        var minOct = this.configuration.UnlockExtendedLocalRange ? -3 : -1;
-        var maxOct = this.configuration.UnlockExtendedLocalRange ? 3 : 1;
-
-        ImGui.SameLine();
-        if (ImGui.Button("Oct -1##KbOctDown"))
-        {
-            this.configuration.KeyboardOctaveShift = Math.Clamp(this.configuration.KeyboardOctaveShift - 1, minOct, maxOct);
-            this.configuration.Save();
-        }
-        ImGui.SameLine();
-        ImGui.AlignTextToFramePadding();
-        var octSign = this.configuration.KeyboardOctaveShift > 0 ? "+" : string.Empty;
-        ImGui.TextUnformatted($"Oct {octSign}{this.configuration.KeyboardOctaveShift}");
-        ImGui.SameLine();
-        if (ImGui.Button("Oct +1##KbOctUp"))
-        {
-            this.configuration.KeyboardOctaveShift = Math.Clamp(this.configuration.KeyboardOctaveShift + 1, minOct, maxOct);
-            this.configuration.Save();
-        }
-
-        ImGui.SameLine();
-        var spanLabel = this.configuration.KeyboardSpan switch
-        {
-            KeyboardSpan.Keys37 => "37 Keys (C3-C6)##KbSpan",
-            KeyboardSpan.Keys61 => "61 Keys (C2-C7)##KbSpan",
-            _ => "88 Keys (A0-C8)##KbSpan",
-        };
-        if (ImGui.Button(spanLabel))
-        {
-            this.ReleaseMousePianoKey();
-            this.configuration.KeyboardSpan = (KeyboardSpan)(((int)this.configuration.KeyboardSpan + 1) % 3);
-            this.configuration.Save();
-        }
-        if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("Cycle piano width: 37 Keys (C3-C6) / 61 Keys (C2-C7) / 88 Keys (A0-C8).");
-
-        ImGui.SameLine();
-        if (ImGui.Button("Stop All##KbPanic"))
-            this.controller.TriggerPalmMute();
-
-        ImGui.SameLine();
-        if (ImGui.Button("Config##KbOpenConfig"))
-            this.openConfigAction();
-
-        // Second info line: active instrument badge, voice count, perform state, and glissando hint.
-        var preset = this.controller.ActivePreset;
-        var instrumentInfo = this.controller.NativeBridge.GetInstrument(this.configuration.SelectedInstrumentRowId);
-        var instName = instrumentInfo?.Name ?? $"{preset.Instrument} (#{this.configuration.SelectedInstrumentRowId})";
-        var isSustained = instrumentInfo?.IsSustained ?? (this.configuration.SelectedInstrumentRowId is 24 or 25 or 27);
-
-        ImGui.TextColored(UiPalette.Muted, instName);
-        ImGui.SameLine();
-        ImGui.TextColored(isSustained ? UiPalette.SustainBadge : UiPalette.PluckBadge, isSustained ? "[SUSTAIN]" : "[PLUCK]");
-        if (this.configuration.UnlockExtendedLocalRange)
-        {
-            ImGui.SameLine();
-            ImGui.TextColored(UiPalette.CyanHover, "[FULL]");
-        }
-        ImGui.SameLine();
+        ImGui.SameLine(0f, PolyTheme.Px(8f));
         var backendTag = this.configuration.LocalAudioBackend == LocalAudioBackend.CustomScdMixer ? "SCD" : "Native";
-        ImGui.TextColored(
-            UiPalette.Muted,
-            $"· Voices {this.controller.LocalAudio.ActivePolyVoiceCount}/{this.controller.LocalAudio.MaxPolyphonyVoices} [{backendTag}]");
-        ImGui.SameLine();
-        var statusColor = state.IsPerforming
-            ? UiPalette.PluckBadge
-            : (this.configuration.AllowLocalPlayOutsidePerform ? UiPalette.CyanHover : UiPalette.Muted);
-        var statusText = state.IsPerforming
-            ? "· Performing"
-            : (this.configuration.AllowLocalPlayOutsidePerform ? "· Local Ready" : "· Idle");
-        ImGui.TextColored(statusColor, statusText);
-        ImGui.SameLine();
-        ImGui.TextColored(UiPalette.Muted, "  |  Click or drag across keys for glissando");
+        PolyWidgets.InlineVoiceMeter(
+            Loc.T("nav.voices"),
+            this.controller.LocalAudio.ActivePolyVoiceCount,
+            this.controller.LocalAudio.MaxPolyphonyVoices,
+            PolyTheme.Px(156f));
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip($"{Loc.T("midi.lbl.sound_engine")}: {backendTag}");
+
+        var hintText = Loc.T("kb.hint.glissando");
+        if (ImGui.GetContentRegionAvail().X >= ImGui.CalcTextSize(hintText).X + PolyTheme.Px(12f))
+        {
+            ImGui.SameLine(0f, PolyTheme.Px(10f));
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextColored(PolyTheme.TextFaint, hintText);
+        }
     }
 
     private void DrawPiano(PerformanceRuntimeState state)
@@ -221,6 +250,17 @@ internal sealed class KeyboardWindow : Window, IDisposable
 
         var origin = ImGui.GetCursorScreenPos();
         var drawList = ImGui.GetWindowDrawList();
+
+        drawList.AddRectFilled(
+            new Vector2(origin.X - 2f, origin.Y - 2f),
+            new Vector2(origin.X + availW + 2f, origin.Y + pianoHeight + 2f),
+            PolyTheme.U32(PolyTheme.Sidebar),
+            5f);
+        drawList.AddRect(
+            new Vector2(origin.X - 2f, origin.Y - 2f),
+            new Vector2(origin.X + availW + 2f, origin.Y + pianoHeight + 2f),
+            PolyTheme.U32(PolyTheme.BorderStrong),
+            5f);
 
         ImGui.InvisibleButton("##PolyWidePianoCanvas", new Vector2(availW, pianoHeight));
         var isHovered = ImGui.IsItemHovered();
@@ -258,7 +298,6 @@ internal sealed class KeyboardWindow : Window, IDisposable
             }
         }
 
-        // Hit-test black keys first (layered above white keys), then white keys.
         var hoveredIdx = -1;
         if (isHovered)
         {
@@ -309,9 +348,8 @@ internal sealed class KeyboardWindow : Window, IDisposable
         var pcStartMidi = PitchConstants.MinMidi + (this.configuration.KeyboardOctaveShift * 12);
         var showKeyLabel = whiteW >= 18f;
         var showAllWhiteNotes = whiteW >= 34f;
-        var pcRangeBarColor = ImGui.GetColorU32(new Vector4(0.18f, 0.88f, 0.96f, 0.90f));
+        var pcRangeBarColor = ImGui.GetColorU32(PolyTheme.AccentTo with { W = 0.90f });
 
-        // Draw white keys first, then black keys on top.
         for (var pass = 0; pass < 2; pass++)
         {
             var drawBlack = pass == 1;
@@ -328,9 +366,9 @@ internal sealed class KeyboardWindow : Window, IDisposable
 
                 Vector4 fillVec;
                 if (userLit)
-                    fillVec = new Vector4(0.95f, 0.24f, 0.62f, 1.0f);
+                    fillVec = PolyTheme.Accent;
                 else if (midiCount > 0)
-                    fillVec = GetMidiTrackHighlightColor(state.GetLastMidiPianoKeyTrack(midi));
+                    fillVec = UiPalette.GetMidiTrackColor(state.GetLastMidiPianoKeyTrack(midi));
                 else if (isHover)
                     fillVec = drawBlack ? new Vector4(0.24f, 0.28f, 0.36f, 1.0f) : new Vector4(0.84f, 0.90f, 0.98f, 1.0f);
                 else
@@ -341,6 +379,21 @@ internal sealed class KeyboardWindow : Window, IDisposable
                     : (drawBlack ? new Vector4(0.32f, 0.34f, 0.42f, 1.0f) : new Vector4(0.20f, 0.22f, 0.26f, 1.0f)));
 
                 drawList.AddRectFilled(r.Min, r.Max, ImGui.GetColorU32(fillVec), 3f);
+                if (!drawBlack && !userLit && midiCount == 0 && r.Max.Y - r.Min.Y > 20f)
+                {
+                    drawList.AddRectFilled(
+                        new Vector2(r.Min.X + 1f, r.Max.Y - 4f),
+                        new Vector2(r.Max.X - 1f, r.Max.Y),
+                        ImGui.GetColorU32(new Vector4(0.76f, 0.78f, 0.84f, 0.90f)),
+                        2f);
+                }
+                else if (drawBlack && !userLit && midiCount == 0 && r.Max.X - r.Min.X > 6f)
+                {
+                    drawList.AddLine(
+                        new Vector2(r.Min.X + 2f, r.Min.Y + 2f),
+                        new Vector2(r.Max.X - 2f, r.Min.Y + 2f),
+                        ImGui.GetColorU32(new Vector4(1f, 1f, 1f, 0.14f)));
+                }
                 drawList.AddRect(r.Min, r.Max, borderCol, 3f, ImDrawFlags.None, isHover ? 1.8f : 1.0f);
 
                 var pcOffset = midi - pcStartMidi;
@@ -348,13 +401,16 @@ internal sealed class KeyboardWindow : Window, IDisposable
                 if (this.configuration.KeyboardSpan != KeyboardSpan.Keys37 && inPcWindow)
                     drawList.AddRectFilled(r.Min, new Vector2(r.Max.X, r.Min.Y + 3f), pcRangeBarColor);
 
+                var activeTextCol = userLit
+                    ? PolyTheme.ContrastText(PolyTheme.Accent)
+                    : (midiCount > 0 ? Vector4.One : new Vector4(0.12f, 0.14f, 0.18f, 0.90f));
                 var ts = Vector2.Zero;
                 if (showKeyLabel && inPcWindow)
                 {
                     var keyLabel = KeyboardKeyMap.GetShortLabel(pcOffset);
-                    var keyTextCol = ImGui.GetColorU32(userLit || midiCount > 0 || drawBlack
-                        ? new Vector4(1f, 1f, 1f, 0.95f)
-                        : new Vector4(0.12f, 0.14f, 0.18f, 0.90f));
+                    var keyTextCol = ImGui.GetColorU32(userLit || midiCount > 0
+                        ? activeTextCol
+                        : (drawBlack ? new Vector4(1f, 1f, 1f, 0.92f) : new Vector4(0.12f, 0.14f, 0.18f, 0.90f)));
                     ts = ImGui.CalcTextSize(keyLabel);
                     var labelPos = new Vector2((r.Min.X + r.Max.X - ts.X) * 0.5f, r.Max.Y - ts.Y - 4f);
                     drawList.AddText(labelPos, keyTextCol, keyLabel);
@@ -365,8 +421,8 @@ internal sealed class KeyboardWindow : Window, IDisposable
                     var noteText = PitchConstants.FormatNoteName(midi);
                     var ns = ImGui.CalcTextSize(noteText);
                     var noteColor = userLit || midiCount > 0
-                        ? new Vector4(1f, 1f, 1f, 1f)
-                        : (midi % 12 == 0 ? new Vector4(0.55f, 0.24f, 0.44f, 1f) : new Vector4(0.36f, 0.40f, 0.48f, 0.90f));
+                        ? activeTextCol
+                        : (midi % 12 == 0 ? PolyTheme.AccentHover : new Vector4(0.36f, 0.40f, 0.48f, 0.90f));
                     var yOffset = ts.Y > 0f ? ts.Y + ns.Y + 6f : ns.Y + 4f;
                     drawList.AddText(
                         new Vector2((r.Min.X + r.Max.X - ns.X) * 0.5f, r.Max.Y - yOffset),
@@ -395,13 +451,4 @@ internal sealed class KeyboardWindow : Window, IDisposable
             this.controller.ReleaseKeyboardNote(prev);
         }
     }
-
-    private static Vector4 GetMidiTrackHighlightColor(int trackIndex) => (trackIndex % 5) switch
-    {
-        0 => new Vector4(0.16f, 0.78f, 0.96f, 1.0f),
-        1 => new Vector4(0.24f, 0.88f, 0.56f, 1.0f),
-        2 => new Vector4(0.98f, 0.72f, 0.22f, 1.0f),
-        3 => new Vector4(0.64f, 0.48f, 0.98f, 1.0f),
-        _ => new Vector4(0.96f, 0.44f, 0.34f, 1.0f),
-    };
 }

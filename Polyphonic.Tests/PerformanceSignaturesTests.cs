@@ -113,7 +113,8 @@ public class PerformanceSignaturesTests
         Assert.Equal(6, preset.UpStrumStringCount);
         Assert.All(builtIns, p => Assert.Equal(6, p.UpStrumStringCount));
         Assert.Equal(SustainMode.LetRing, config.SustainMode);
-        Assert.True(config.DampOnChordChange);
+        Assert.Equal(ChordTransitionMode.Seamless, config.ChordTransition);
+        Assert.False(config.DampOnChordChange);
         Assert.Equal(0, config.MaxSustainMs);
         Assert.Equal(180, config.ReleaseFadeMs);
         Assert.Equal(PlayMode.Fret, config.PlayMode);
@@ -132,6 +133,7 @@ public class PerformanceSignaturesTests
         {
             DispatchMode = DispatchMode.LocalPolyphonicHybrid,
             PlayMode = PlayMode.Keyboard,
+            SustainMode = SustainMode.HoldToSustain,
             HideVanillaPerformanceUiWhenArmed = true,
             SelectedInstrumentRowId = 25,
         };
@@ -202,6 +204,7 @@ public class PerformanceSignaturesTests
         {
             DispatchMode = DispatchMode.LocalPolyphonicHybrid,
             SustainMode = SustainMode.LetRing,
+            ChordTransition = ChordTransitionMode.ImmediateDamp,
             DampOnChordChange = true,
             AutoReleaseGateMs = 450,
             MaxSustainMs = 4000,
@@ -213,9 +216,9 @@ public class PerformanceSignaturesTests
         var bridge = new FakeNativeBridge();
         var audio = new FakeLocalAudioEngine();
         using var coordinator = new DispatchCoordinator(config, bridge, audio);
-        config.DampOnChordChange = false;
+        config.ChordTransition = ChordTransitionMode.Seamless;
         coordinator.SelectChordSlot(2); // Em (all 6 strings active)
-        config.DampOnChordChange = true;
+        config.ChordTransition = ChordTransitionMode.ImmediateDamp;
 
         // Mode A (LetRing): pluck holds past 450 ms until ReleasePluck, and strum keeps ringing until chord change damp.
         coordinator.Update(1000.0);
@@ -463,6 +466,237 @@ public class PerformanceSignaturesTests
         Assert.Equal(29, allDefaults.Length);
         Assert.DoesNotContain(VirtualKey.NO_KEY, allDefaults);
         Assert.Equal(29, allDefaults.Distinct().Count());
+    }
+
+    [Fact]
+    public void DispatchCoordinator_LetRing_DecaysStrumsAndUnheldPlucks_EvenWhenMaxSustainIsUnlimited()
+    {
+        var config = new Configuration
+        {
+            DispatchMode = DispatchMode.LocalPolyphonicHybrid,
+            SustainMode = SustainMode.LetRing,
+            MaxSustainMs = 0, // unlimited for held keys
+            LetRingDecayMs = 2000,
+            LocalStrumDelayMs = 0,
+            DampOnChordChange = false,
+            SelectedInstrumentRowId = 25,
+        };
+        config.Sanitize();
+
+        var bridge = new FakeNativeBridge();
+        var audio = new FakeLocalAudioEngine();
+        using var coordinator = new DispatchCoordinator(config, bridge, audio);
+        coordinator.SelectChordSlot(2); // Em (all 6 strings active)
+
+        // Strum in LetRing rings at +600 ms, then decays naturally after LetRingDecayMs (2000 ms).
+        coordinator.Update(1000.0);
+        coordinator.TriggerStrum(StrumDirection.Down, holdControlled: true);
+        coordinator.Update(1600.0);
+        Assert.Equal(6, audio.PlayedVoices.Count);
+        Assert.Empty(audio.StoppedStrings);
+
+        coordinator.Update(3100.0);
+        Assert.Equal(6, audio.StoppedStrings.Count);
+
+        // Unheld HUD pluck (holdControlled: false) also decays naturally after LetRingDecayMs.
+        audio.StoppedStrings.Clear();
+        coordinator.TriggerPluck(0, holdControlled: false);
+        coordinator.Update(3700.0);
+        Assert.Empty(audio.StoppedStrings);
+        coordinator.Update(5250.0);
+        Assert.Contains(0, audio.StoppedStrings);
+
+        // Held keyboard pluck (holdControlled: true) stays ringing past LetRingDecayMs until ReleasePluck.
+        audio.StoppedStrings.Clear();
+        coordinator.TriggerPluck(0, holdControlled: true);
+        coordinator.Update(7800.0);
+        Assert.Empty(audio.StoppedStrings);
+        coordinator.ReleasePluck(0);
+        Assert.Contains(0, audio.StoppedStrings);
+    }
+
+    [Fact]
+    public void RadialWheel_ComputeParallelWedgeInsets_ProducesUniformPixelGap()
+    {
+        const float innerR = 100f;
+        const float outerR = 166f;
+        const float gapPx = 6f;
+
+        var (inInset, outInset) = WheelGeometry.ComputeParallelWedgeInsets(innerR, outerR, gapPx);
+
+        Assert.True(inInset > outInset);
+        Assert.Equal(gapPx * 0.5f, innerR * MathF.Sin(inInset), precision: 3);
+        Assert.Equal(gapPx * 0.5f, outerR * MathF.Sin(outInset), precision: 3);
+    }
+
+    [Fact]
+    public void DispatchCoordinator_ChordTransition_Seamless_KeepsRingingUntilNextStrumAndCleansMutedStrings()
+    {
+        var config = new Configuration
+        {
+            DispatchMode = DispatchMode.LocalPolyphonicHybrid,
+            SustainMode = SustainMode.LetRing,
+            ChordTransition = ChordTransitionMode.Seamless,
+            LocalStrumDelayMs = 0,
+            SelectedInstrumentRowId = 25,
+        };
+        config.Sanitize();
+
+        var bridge = new FakeNativeBridge();
+        var audio = new FakeLocalAudioEngine();
+        using var coordinator = new DispatchCoordinator(config, bridge, audio);
+
+        coordinator.SelectChordSlot(2); // Em (all 6 strings active)
+        coordinator.Update(1000.0);
+        coordinator.TriggerStrum(StrumDirection.Down);
+        Assert.Equal(6, audio.PlayedVoices.Count);
+        Assert.Empty(audio.StoppedStrings);
+
+        // Switching to Dm (strings 0 and 1 muted) in Seamless mode does NOT cut ringing strings on selection.
+        audio.PlayedVoices.Clear();
+        coordinator.SelectChordSlot(1); // Dm: [-1, -1, 0, 2, 3, 1]
+        Assert.Empty(audio.StoppedStrings);
+
+        // Strumming Dm plays strings 2..5 and cleanly stops muted strings 0 & 1 without cutting other strings.
+        coordinator.Update(1050.0);
+        coordinator.TriggerStrum(StrumDirection.Down);
+        Assert.Equal(4, audio.PlayedVoices.Count);
+        Assert.Contains(0, audio.StoppedStrings);
+        Assert.Contains(1, audio.StoppedStrings);
+        Assert.Equal(2, audio.StoppedStrings.Count);
+    }
+
+    [Fact]
+    public void DispatchCoordinator_ChordTransition_SoftCrossfade_PreservesCommonTonesAndFadesChangedStrings()
+    {
+        var config = new Configuration
+        {
+            DispatchMode = DispatchMode.LocalPolyphonicHybrid,
+            SustainMode = SustainMode.LetRing,
+            ChordTransition = ChordTransitionMode.SoftCrossfade,
+            SelectedInstrumentRowId = 25,
+        };
+        config.Sanitize();
+
+        var bridge = new FakeNativeBridge();
+        var audio = new FakeLocalAudioEngine();
+        using var coordinator = new DispatchCoordinator(config, bridge, audio);
+
+        // C major: [-1, 3, 2, 0, 1, 0] (S5=C4, S4=E4, S3=G4, S2=C5, S1=E5)
+        // Am:      [-1, 0, 2, 2, 1, 0] (S5=A3, S4=E4, S3=A4, S2=C5, S1=E5) -> S4, S2, S1 are shared common tones!
+        coordinator.SelectChordSlot(0); // C
+        coordinator.Update(1000.0);
+        coordinator.TriggerStrum(StrumDirection.Down);
+        audio.StoppedStrings.Clear();
+
+        coordinator.SelectChordSlot(5); // Am
+
+        // Strings 4, 2, 1 (indices 2, 4, 5) share identical pitches and stay ringing; indices 0, 1, 3 fade softly.
+        Assert.DoesNotContain(2, audio.StoppedStrings);
+        Assert.DoesNotContain(4, audio.StoppedStrings);
+        Assert.DoesNotContain(5, audio.StoppedStrings);
+        Assert.Contains(0, audio.StoppedStrings);
+        Assert.Contains(1, audio.StoppedStrings);
+        Assert.Contains(3, audio.StoppedStrings);
+    }
+
+    [Fact]
+    public void MidiSequencer_TrackVolumeBoost_AllowsGainUpToTwo()
+    {
+        var seq = new MidiSequencer();
+        var song = new MidiSong
+        {
+            Title = "GainTest",
+            DurationMs = 1000.0,
+            Tracks = [new MidiTrackInfo(0, "Lead", 0, false, 2, 2)],
+            Notes =
+            [
+                new MidiNoteEvent(0, 0, 60, 127, 0.0, 400.0),
+                new MidiNoteEvent(0, 0, 62, 127, 500.0, 900.0),
+            ],
+        };
+
+        seq.LoadSong(song);
+        seq.Tracks[0].Volume = 2.0f;
+        seq.Play();
+
+        var cmdsBoosted = seq.Tick(100.0);
+        var boostedOn = Assert.Single(cmdsBoosted, c => c.IsNoteOn);
+        Assert.Equal(2.0f, boostedOn.EffectiveVolume, precision: 3);
+
+        seq.Tracks[0].Volume = 0.0f;
+        var cmdsMutedGain = seq.Tick(450.0);
+        var zeroOn = Assert.Single(cmdsMutedGain, c => c.IsNoteOn);
+        Assert.Equal(0.0f, zeroOn.EffectiveVolume, precision: 3);
+    }
+
+    [Fact]
+    public void DispatchCoordinator_KeyboardMode_SustainModes_LetRing_Hold_And_FixedGate()
+    {
+        var config = new Configuration
+        {
+            DispatchMode = DispatchMode.LocalPolyphonicHybrid,
+            PlayMode = PlayMode.Keyboard,
+            SustainMode = SustainMode.LetRing,
+            LetRingDecayMs = 1200,
+            AutoReleaseGateMs = 300,
+            SelectedInstrumentRowId = 25,
+        };
+        config.Sanitize();
+
+        var bridge = new FakeNativeBridge();
+        var audio = new FakeLocalAudioEngine();
+        using var coordinator = new DispatchCoordinator(config, bridge, audio);
+
+        // 1. LetRing: releasing a key keeps its sound ringing until LetRingDecayMs elapses after release.
+        coordinator.Update(1000.0);
+        coordinator.TriggerKeyboardNote(60, holdControlled: true);
+        Assert.Equal(1, audio.ActivePolyVoiceCount);
+
+        coordinator.ReleaseKeyboardNote(60);
+        Assert.False(coordinator.RuntimeState.IsUserPianoKeyActive(60));
+        coordinator.Update(1500.0);
+        Assert.Equal(1, audio.ActivePolyVoiceCount);
+
+        // Advance past release time + LetRingDecayMs -> voice decays cleanly.
+        coordinator.Update(5000.0);
+        Assert.Equal(0, audio.ActivePolyVoiceCount);
+
+        // 2. HoldToSustain: releasing a key stops its voice immediately.
+        coordinator.SetSustainMode(SustainMode.HoldToSustain);
+        coordinator.Update(6000.0);
+        coordinator.TriggerKeyboardNote(62, holdControlled: true);
+        Assert.Equal(1, audio.ActivePolyVoiceCount);
+        coordinator.ReleaseKeyboardNote(62);
+        Assert.Equal(0, audio.ActivePolyVoiceCount);
+
+        // 3. FixedGate: releasing early does not stop early; voice stops once AutoReleaseGateMs passes.
+        coordinator.SetSustainMode(SustainMode.FixedGate);
+        coordinator.Update(7000.0);
+        coordinator.TriggerKeyboardNote(64, holdControlled: true);
+        coordinator.ReleaseKeyboardNote(64);
+        Assert.Equal(1, audio.ActivePolyVoiceCount);
+
+        coordinator.Update(9000.0);
+        Assert.Equal(0, audio.ActivePolyVoiceCount);
+    }
+
+    [Fact]
+    public void InstrumentClassifier_ClassifiesKnownRowIdsAndNameFallbacks()
+    {
+        Assert.Equal(InstrumentCategory.KeysAndPlucked, InstrumentClassifier.Classify(new PerformInstrumentInfo(1, "Harp", "", 0, 0, false)));
+        Assert.Equal(InstrumentCategory.KeysAndPlucked, InstrumentClassifier.Classify(new PerformInstrumentInfo(2, "Piano", "", 0, 0, false)));
+        Assert.Equal(InstrumentCategory.Woodwinds, InstrumentClassifier.Classify(new PerformInstrumentInfo(5, "Flute", "", 0, 0, true)));
+        Assert.Equal(InstrumentCategory.Woodwinds, InstrumentClassifier.Classify(new PerformInstrumentInfo(19, "Saxophone", "", 0, 0, true)));
+        Assert.Equal(InstrumentCategory.Percussion, InstrumentClassifier.Classify(new PerformInstrumentInfo(12, "Bass Drum", "", 0, 0, false)));
+        Assert.Equal(InstrumentCategory.Brass, InstrumentClassifier.Classify(new PerformInstrumentInfo(15, "Trumpet", "", 0, 0, true)));
+        Assert.Equal(InstrumentCategory.Strings, InstrumentClassifier.Classify(new PerformInstrumentInfo(22, "Cello", "", 0, 0, true)));
+        Assert.Equal(InstrumentCategory.ElectricGuitar, InstrumentClassifier.Classify(new PerformInstrumentInfo(24, "Electric Guitar: Overdriven", "", 1, 0, true)));
+
+        // Unknown future RowId falls back to multilingual keyword matching.
+        Assert.Equal(InstrumentCategory.Brass, InstrumentClassifier.Classify(new PerformInstrumentInfo(99, "トランペット改", "", 0, 0, true)));
+        Assert.Equal(InstrumentCategory.KeysAndPlucked, InstrumentClassifier.Classify(new PerformInstrumentInfo(100, "그랜드 피아노", "", 0, 0, false)));
+        Assert.Equal(InstrumentCategory.Other, InstrumentClassifier.Classify(new PerformInstrumentInfo(101, "Mystic Bell", "", 0, 0, false)));
     }
 
     private sealed class FakeNativeBridge : INativePerformanceBridge

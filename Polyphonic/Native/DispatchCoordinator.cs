@@ -17,6 +17,7 @@ public sealed class DispatchCoordinator : IDispatchController
     private readonly InputCaptureService inputCapture;
     private readonly bool[] heldStringKeys = new bool[PitchConstants.StringCount];
     private readonly HashSet<int> heldKeyboardNotes = [];
+    private readonly Dictionary<int, double> pendingKeyboardStops = [];
 
     private SongPreset activePreset;
     private double lastUpdateMs;
@@ -97,6 +98,7 @@ public sealed class DispatchCoordinator : IDispatchController
         if (this.disposed)
             return;
 
+        var prevChord = this.RuntimeState.LastResolvedChord;
         var count = Math.Max(1, this.activePreset.Pages.Count);
         var wrapped = ((pageIndex % count) + count) % count;
         var changed = this.RuntimeState.ActivePageIndex != wrapped;
@@ -106,10 +108,11 @@ public sealed class DispatchCoordinator : IDispatchController
         if (slotCount > 0 && this.RuntimeState.ActiveSlotIndex >= slotCount)
             this.RuntimeState.ActiveSlotIndex = 0;
 
-        if (changed && this.configuration.DampOnChordChange && this.configuration.SustainMode != SustainMode.FixedGate)
-            TriggerSoftDamp();
-
         RefreshVoicing();
+        var nextChord = this.RuntimeState.LastResolvedChord;
+
+        if (changed && this.configuration.SustainMode != SustainMode.FixedGate)
+            this.HandleChordTransition(prevChord, nextChord);
     }
 
     public void SelectChordSlot(int slotIndex, bool triggerOnly = false)
@@ -121,17 +124,50 @@ public sealed class DispatchCoordinator : IDispatchController
         if (page == null || page.Slots.Count == 0)
             return;
 
+        var prevChord = this.RuntimeState.LastResolvedChord;
         var clamped = Math.Clamp(slotIndex, 0, page.Slots.Count - 1);
         var changed = this.RuntimeState.ActiveSlotIndex != clamped;
         this.RuntimeState.ActiveSlotIndex = clamped;
 
-        if (changed && this.configuration.DampOnChordChange && this.configuration.SustainMode != SustainMode.FixedGate)
-            TriggerSoftDamp();
-
         RefreshVoicing();
+        var nextChord = this.RuntimeState.LastResolvedChord;
+
+        if (changed && this.configuration.SustainMode != SustainMode.FixedGate)
+            this.HandleChordTransition(prevChord, nextChord);
 
         if (triggerOnly)
             TriggerStrum(StrumDirection.Down);
+    }
+
+    private void HandleChordTransition(ResolvedChord? prevChord, ResolvedChord? nextChord)
+    {
+        switch (this.configuration.ChordTransition)
+        {
+            case ChordTransitionMode.ImmediateDamp:
+                this.TriggerSoftDamp();
+                break;
+
+            case ChordTransitionMode.SoftCrossfade:
+                var legatoFadeMs = (uint)Math.Clamp(Math.Max(this.configuration.ReleaseFadeMs * 2, 420), 250, 1500);
+                for (var i = 0; i < PitchConstants.StringCount; i++)
+                {
+                    if (prevChord is not null &&
+                        nextChord is not null &&
+                        !prevChord.Strings[i].IsMuted &&
+                        !nextChord.Strings[i].IsMuted &&
+                        prevChord.Strings[i].MappedMidi == nextChord.Strings[i].MappedMidi)
+                    {
+                        continue;
+                    }
+
+                    this.LocalAudio.StopStringVoice(i, legatoFadeMs);
+                }
+                break;
+
+            default:
+                // Seamless: allow the sounding chord to carry naturally until the next strum or mute.
+                break;
+        }
     }
 
     public void SetModifiers(ChordQualityModifier modifiers)
@@ -189,6 +225,9 @@ public sealed class DispatchCoordinator : IDispatchController
             SustainMode.HoldToSustain => holdControlled,
             _ => false,
         };
+        var maxSustainMs = this.configuration.SustainMode == SustainMode.LetRing && !holdControlled
+            ? this.GetEffectiveLetRingMs()
+            : this.configuration.MaxSustainMs;
 
         if (holdControlled)
             this.heldStringKeys[stringIndex] = true;
@@ -204,7 +243,7 @@ public sealed class DispatchCoordinator : IDispatchController
             mode: this.configuration.DispatchMode,
             toneIndex: toneIndex,
             holdUntilRelease: holdUntilRelease,
-            maxSustainMs: this.configuration.MaxSustainMs,
+            maxSustainMs: maxSustainMs,
             localDelayOffsetMs: localDelayOffsetMs,
             enqueueNetwork: sendNet);
 
@@ -271,6 +310,9 @@ public sealed class DispatchCoordinator : IDispatchController
             SustainMode.HoldToSustain => holdControlled,
             _ => false,
         };
+        var maxSustainMs = this.configuration.SustainMode == SustainMode.LetRing
+            ? this.GetEffectiveLetRingMs()
+            : this.configuration.MaxSustainMs;
 
         if (holdControlled)
             this.strumKeyHeld = true;
@@ -291,7 +333,7 @@ public sealed class DispatchCoordinator : IDispatchController
             mode: this.configuration.DispatchMode,
             toneIndex: toneIndex,
             holdUntilRelease: holdUntilRelease,
-            maxSustainMs: this.configuration.MaxSustainMs,
+            maxSustainMs: maxSustainMs,
             enqueueNetwork: sendNet);
 
         this.lastPluginDispatchMs = nowMs;
@@ -323,7 +365,8 @@ public sealed class DispatchCoordinator : IDispatchController
         var scdPath = activeInstrument?.ScdPath ?? PerformanceSignatures.DefaultElectricGuitarScdPath;
         var isSustained = activeInstrument?.IsSustained ?? (this.configuration.SelectedInstrumentRowId is 24 or 25 or 27);
 
-        if (holdControlled)
+        this.pendingKeyboardStops.Remove(midi);
+        if (holdControlled && this.configuration.SustainMode != SustainMode.FixedGate)
             this.heldKeyboardNotes.Add(midi);
 
         this.RuntimeState.SetUserPianoKey(midi, true);
@@ -333,6 +376,19 @@ public sealed class DispatchCoordinator : IDispatchController
         {
             var voiceKey = (KeyboardVoiceChannel << 8) | midi;
             this.LocalAudio.PlayPolyVoice(voiceKey, localWire, scdPath, this.configuration.LocalVolume, isSustained, nowMs);
+
+            if (this.configuration.SustainMode == SustainMode.FixedGate)
+            {
+                this.pendingKeyboardStops[midi] = nowMs + Math.Clamp(this.configuration.AutoReleaseGateMs, 50, 10000);
+            }
+            else if (this.configuration.SustainMode == SustainMode.LetRing && !holdControlled)
+            {
+                this.pendingKeyboardStops[midi] = nowMs + this.GetEffectiveLetRingMs();
+            }
+            else if (this.configuration.MaxSustainMs > 0)
+            {
+                this.pendingKeyboardStops[midi] = nowMs + Math.Clamp(this.configuration.MaxSustainMs, 500, 60000);
+            }
         }
 
         if (this.NativeBridge.IsPerforming &&
@@ -340,6 +396,10 @@ public sealed class DispatchCoordinator : IDispatchController
         {
             var toneIdx = GetActiveToneIndex();
             var netMidi = GmInstrumentMapper.FoldMidiToFfxiv(midi);
+            var netHold = holdControlled && this.configuration.SustainMode != SustainMode.FixedGate;
+            var netMaxSustain = this.configuration.SustainMode == SustainMode.LetRing
+                ? this.GetEffectiveLetRingMs()
+                : this.configuration.MaxSustainMs;
             this.scheduler.EnqueuePluck(
                 stringIndex: 0,
                 midi: netMidi,
@@ -347,8 +407,8 @@ public sealed class DispatchCoordinator : IDispatchController
                 nowMs: nowMs,
                 mode: DispatchMode.VanillaNetwork, // local leg already handled by PlayPolyVoice in Mode B
                 toneIndex: toneIdx,
-                holdUntilRelease: holdControlled,
-                maxSustainMs: this.configuration.MaxSustainMs);
+                holdUntilRelease: netHold,
+                maxSustainMs: netMaxSustain);
         }
 
         this.lastPluginDispatchMs = nowMs;
@@ -364,14 +424,26 @@ public sealed class DispatchCoordinator : IDispatchController
         this.heldKeyboardNotes.Remove(midi);
         this.RuntimeState.SetUserPianoKey(midi, false);
 
+        if (this.configuration.SustainMode == SustainMode.FixedGate)
+            return;
+
+        var nowMs = GetCurrentClockMs();
+        if (this.configuration.SustainMode == SustainMode.LetRing)
+        {
+            // Sustain-pedal feel: keep the note ringing after release until LetRing decay completes.
+            var decayMs = this.GetEffectiveLetRingMs();
+            this.pendingKeyboardStops[midi] = nowMs + decayMs;
+            return;
+        }
+
+        this.pendingKeyboardStops.Remove(midi);
         var voiceKey = (KeyboardVoiceChannel << 8) | midi;
         var releaseFadeMs = (uint)Math.Clamp(this.configuration.ReleaseFadeMs, 10, 3000);
         this.LocalAudio.StopPolyVoice(voiceKey, releaseFadeMs);
 
-        if (this.heldKeyboardNotes.Count == 0 && !this.strumKeyHeld &&
+        if (this.heldKeyboardNotes.Count == 0 && this.pendingKeyboardStops.Count == 0 && !this.strumKeyHeld &&
             this.heldStringKeys.All(static h => !h))
         {
-            var nowMs = GetCurrentClockMs();
             this.scheduler.EnqueueReleaseString(0, nowMs, sendNetworkNoteOff: this.NativeBridge.IsPerforming);
             FlushDueEvents(nowMs);
         }
@@ -387,6 +459,7 @@ public sealed class DispatchCoordinator : IDispatchController
 
         this.configuration.PlayMode = mode;
         this.heldKeyboardNotes.Clear();
+        this.pendingKeyboardStops.Clear();
         this.LocalAudio.StopPolyVoicesByChannel(KeyboardVoiceChannel, 80);
         this.RuntimeState.ClearUserPianoKeys();
 
@@ -406,12 +479,12 @@ public sealed class DispatchCoordinator : IDispatchController
             this.configuration.LastMidiFilePath = path;
             this.configuration.RecordRecentMidi(path);
             this.PrewarmMidiInstruments();
-            message = $"Loaded '{song.Title}' ({song.Tracks.Count} tracks, {song.Notes.Count} notes).";
+            message = Loc.Tf("midi.status.loaded", song.Title, song.Tracks.Count, song.Notes.Count);
             return true;
         }
         catch (Exception ex)
         {
-            message = $"MIDI load failed: {ex.Message}";
+            message = Loc.Tf("midi.status.load_failed", ex.Message);
             PluginServices.Log?.Warning(ex, "Failed loading MIDI file {Path}", path);
             return false;
         }
@@ -501,6 +574,7 @@ public sealed class DispatchCoordinator : IDispatchController
         {
             Array.Clear(this.heldStringKeys);
             this.heldKeyboardNotes.Clear();
+            this.pendingKeyboardStops.Clear();
             this.strumKeyHeld = false;
         }
 
@@ -592,6 +666,7 @@ public sealed class DispatchCoordinator : IDispatchController
             return;
 
         this.configuration.SustainMode = mode;
+        this.pendingKeyboardStops.Clear();
         this.StopGuitarAndKeyboardVoices(80, clearHeldStates: true);
     }
 
@@ -681,7 +756,46 @@ public sealed class DispatchCoordinator : IDispatchController
             this.LocalAudio.PruneExpiredPolyVoices(nowMs, pruneAgeMs);
         }
 
+        this.ProcessPendingKeyboardStops(nowMs);
         FlushDueEvents(nowMs);
+    }
+
+    private void ProcessPendingKeyboardStops(double nowMs)
+    {
+        if (this.pendingKeyboardStops.Count == 0)
+            return;
+
+        List<int>? dueNotes = null;
+        foreach (var (midi, dueMs) in this.pendingKeyboardStops)
+        {
+            if (dueMs <= nowMs)
+            {
+                dueNotes ??= [];
+                dueNotes.Add(midi);
+            }
+        }
+
+        if (dueNotes is null)
+            return;
+
+        var releaseFadeMs = (uint)Math.Clamp(this.configuration.ReleaseFadeMs, 10, 3000);
+        for (var i = 0; i < dueNotes.Count; i++)
+        {
+            var midi = dueNotes[i];
+            this.pendingKeyboardStops.Remove(midi);
+            this.RuntimeState.SetUserPianoKey(midi, false);
+            var voiceKey = (KeyboardVoiceChannel << 8) | midi;
+            this.LocalAudio.StopPolyVoice(voiceKey, releaseFadeMs);
+        }
+
+        if (this.heldKeyboardNotes.Count == 0 &&
+            this.pendingKeyboardStops.Count == 0 &&
+            !this.strumKeyHeld &&
+            this.heldStringKeys.All(static h => !h) &&
+            this.NativeBridge.IsPerforming)
+        {
+            this.scheduler.EnqueueReleaseString(0, nowMs, sendNetworkNoteOff: true);
+        }
     }
 
     public DiagnosticsSnapshot GetDiagnosticsSnapshot()
@@ -741,6 +855,7 @@ public sealed class DispatchCoordinator : IDispatchController
         this.lastPluginDispatchMs = 0;
         Array.Clear(this.heldStringKeys);
         this.heldKeyboardNotes.Clear();
+        this.pendingKeyboardStops.Clear();
         this.strumKeyHeld = false;
         this.MidiSequencer.Stop();
         this.RuntimeState.ClearAllPianoKeys();
@@ -897,6 +1012,7 @@ public sealed class DispatchCoordinator : IDispatchController
         this.lastPluginDispatchMs = 0;
         Array.Clear(this.heldStringKeys);
         this.heldKeyboardNotes.Clear();
+        this.pendingKeyboardStops.Clear();
         this.strumKeyHeld = false;
         this.scheduler.Reset();
         this.lastSentToneIndex = -1;
@@ -1004,6 +1120,14 @@ public sealed class DispatchCoordinator : IDispatchController
     {
         var info = this.NativeBridge.GetInstrument(this.configuration.SelectedInstrumentRowId);
         return info != null && info.PerformGroup == 1 ? (byte)Math.Clamp(info.ToneIndex, 0, 4) : (byte)0;
+    }
+
+    private int GetEffectiveLetRingMs()
+    {
+        var decay = this.configuration.LetRingDecayMs > 0 ? this.configuration.LetRingDecayMs : 3000;
+        return this.configuration.MaxSustainMs > 0
+            ? Math.Min(decay, this.configuration.MaxSustainMs)
+            : decay;
     }
 
     private double GetCurrentClockMs()

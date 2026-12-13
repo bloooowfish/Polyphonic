@@ -21,7 +21,7 @@ internal sealed partial class MidiExplorerPanel
         }
         ImGui.EndDisabled();
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-            ImGui.SetTooltip("Back");
+            ImGui.SetTooltip(Loc.T("explorer.nav.back"));
 
         ImGui.SameLine(0f, 3f);
         ImGui.BeginDisabled(!this.browser.CanGoForward);
@@ -33,7 +33,7 @@ internal sealed partial class MidiExplorerPanel
         }
         ImGui.EndDisabled();
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-            ImGui.SetTooltip("Forward");
+            ImGui.SetTooltip(Loc.T("explorer.nav.forward"));
 
         ImGui.SameLine(0f, 3f);
         ImGui.BeginDisabled(!this.browser.CanNavigateUp);
@@ -45,7 +45,7 @@ internal sealed partial class MidiExplorerPanel
         }
         ImGui.EndDisabled();
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-            ImGui.SetTooltip("Up one folder");
+            ImGui.SetTooltip(Loc.T("explorer.nav.up"));
 
         var hasDefaultDir = !string.IsNullOrWhiteSpace(this.configuration.DefaultMidiDirectory) &&
                             Directory.Exists(this.configuration.DefaultMidiDirectory);
@@ -60,8 +60,8 @@ internal sealed partial class MidiExplorerPanel
         ImGui.EndDisabled();
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
             ImGui.SetTooltip(hasDefaultDir
-                ? $"Go to Home (Default MIDI Folder): {this.configuration.DefaultMidiDirectory}"
-                : "Go to Home (no Default MIDI Folder configured yet)");
+                ? Loc.Tf("explorer.nav.home_set", this.configuration.DefaultMidiDirectory)
+                : Loc.T("explorer.nav.home_unset"));
 
         ImGui.SameLine(0f, 3f);
         if (ImGuiComponents.IconButton("MidiNavRefresh", FontAwesomeIcon.Sync, btnSize))
@@ -73,7 +73,7 @@ internal sealed partial class MidiExplorerPanel
                 this.virtualListVersion++;
         }
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("Refresh");
+            ImGui.SetTooltip(Loc.T("explorer.nav.refresh"));
 
         if (this.availableDrives.Count > 0)
         {
@@ -81,8 +81,8 @@ internal sealed partial class MidiExplorerPanel
             var currentRoot = this.browser.HasValidDirectory
                 ? (Path.GetPathRoot(this.browser.CurrentDirectory) ?? string.Empty)
                 : string.Empty;
-            var driveLabel = string.IsNullOrEmpty(currentRoot) ? "Drive" : currentRoot.TrimEnd('\\');
-            ImGui.SetNextItemWidth(58f);
+            var driveLabel = string.IsNullOrEmpty(currentRoot) ? Loc.T("explorer.nav.drive") : currentRoot.TrimEnd('\\');
+            ImGui.SetNextItemWidth(PolyTheme.Px(54f));
             if (ImGui.BeginCombo("##MidiDriveCombo", driveLabel, ImGuiComboFlags.NoArrowButton))
             {
                 for (var d = 0; d < this.availableDrives.Count; d++)
@@ -99,20 +99,20 @@ internal sealed partial class MidiExplorerPanel
                 ImGui.EndCombo();
             }
             if (ImGui.IsItemHovered())
-                ImGui.SetTooltip("Switch Drive");
+                ImGui.SetTooltip(Loc.T("explorer.nav.switch_drive"));
         }
 
         // Right-side folder actions: 4 square buttons + spacing.
         var rightReserve = (btnSize.X * 4f) + 18f;
         ImGui.SameLine(0f, 6f);
-        var pathAreaWidth = MathF.Max(140f, ImGui.GetContentRegionAvail().X - rightReserve);
+        var pathAreaWidth = MathF.Max(PolyTheme.Px(120f), ImGui.GetContentRegionAvail().X - rightReserve);
         this.DrawBreadcrumbOrPathEditor(pathAreaWidth, btnSize);
 
         ImGui.SameLine(0f, 6f);
         if (ImGuiComponents.IconButton("MidiBrowseFolder", FontAwesomeIcon.FolderOpen, btnSize))
             this.OpenSelectDefaultMidiFolderDialog();
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("Browse & Set Default MIDI Folder...");
+            ImGui.SetTooltip(Loc.T("explorer.nav.browse_home"));
 
         var isPinned = this.browser.HasValidDirectory && this.configuration.IsPinnedMidiFolder(this.browser.CurrentDirectory);
         ImGui.SameLine(0f, 3f);
@@ -125,15 +125,15 @@ internal sealed partial class MidiExplorerPanel
             this.configuration.Save();
             this.setStatusCallback(
                 pinnedNow
-                    ? $"Pinned folder: {this.browser.CurrentDirectory}"
-                    : $"Unpinned folder: {this.browser.CurrentDirectory}",
+                    ? Loc.Tf("explorer.status.pinned", this.browser.CurrentDirectory)
+                    : Loc.Tf("explorer.status.unpinned", this.browser.CurrentDirectory),
                 false);
         }
         if (isPinned)
             ImGui.PopStyleColor();
         ImGui.EndDisabled();
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-            ImGui.SetTooltip(isPinned ? "Unpin current folder from sidebar" : "Pin current folder to sidebar");
+            ImGui.SetTooltip(isPinned ? Loc.T("explorer.nav.unpin") : Loc.T("explorer.nav.pin"));
 
         var isAlreadyHome = this.browser.HasValidDirectory &&
                             string.Equals(this.browser.CurrentDirectory, this.configuration.DefaultMidiDirectory, StringComparison.OrdinalIgnoreCase);
@@ -142,11 +142,11 @@ internal sealed partial class MidiExplorerPanel
         if (ImGuiComponents.IconButton("MidiSetHome", FontAwesomeIcon.Bookmark, btnSize))
         {
             this.SetDefaultMidiDirectory(this.browser.CurrentDirectory, navigateToIt: false);
-            this.setStatusCallback($"Default MIDI folder saved: {this.browser.CurrentDirectory}", false);
+            this.setStatusCallback(Loc.Tf("explorer.status.home_saved", this.browser.CurrentDirectory), false);
         }
         ImGui.EndDisabled();
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-            ImGui.SetTooltip(isAlreadyHome ? "Already set as Default MIDI Folder" : "Set current folder as Default MIDI Folder (Home)");
+            ImGui.SetTooltip(isAlreadyHome ? Loc.T("explorer.nav.already_home") : Loc.T("explorer.nav.set_home"));
 
         ImGui.SameLine(0f, 3f);
         ImGui.BeginDisabled(!this.browser.HasValidDirectory);
@@ -154,7 +154,7 @@ internal sealed partial class MidiExplorerPanel
             OpenFolderInWindowsExplorer(this.browser.CurrentDirectory);
         ImGui.EndDisabled();
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-            ImGui.SetTooltip("Open current folder in Windows Explorer");
+            ImGui.SetTooltip(Loc.T("explorer.nav.open_ext"));
     }
 
     private void DrawBreadcrumbOrPathEditor(float width, Vector2 btnSize)
@@ -171,7 +171,7 @@ internal sealed partial class MidiExplorerPanel
 
             var commit = ImGui.InputTextWithHint(
                 "##MidiPathDirectInput",
-                "Enter folder path...",
+                Loc.T("explorer.nav.path_hint"),
                 ref this.pathEditBuffer,
                 320,
                 ImGuiInputTextFlags.EnterReturnsTrue | ImGuiInputTextFlags.AutoSelectAll);
@@ -190,19 +190,23 @@ internal sealed partial class MidiExplorerPanel
         }
 
         var editBtnReserve = btnSize.X + 4f;
-        var barW = MathF.Max(100f, width - editBtnReserve);
+        var barW = MathF.Max(90f, width - editBtnReserve);
         var padY = MathF.Max(1f, (btnSize.X - ImGui.GetTextLineHeight()) * 0.5f);
         ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(6f, padY));
-        if (ImGui.BeginChild("MidiBreadcrumbStrip", new Vector2(barW, btnSize.X), true, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse))
+        ImGui.PushStyleColor(ImGuiCol.ChildBg, PolyTheme.Surface);
+        if (ImGui.BeginChild(
+                "MidiBreadcrumbStrip",
+                new Vector2(barW, btnSize.X),
+                true,
+                ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse | ImGuiWindowFlags.AlwaysUseWindowPadding))
         {
             var segments = MidiLibraryBrowser.BuildBreadcrumbs(this.browser.CurrentDirectory);
             if (segments.Count == 0)
             {
-                ImGui.TextColored(UiPalette.Muted, "No folder selected");
+                ImGui.TextColored(UiPalette.Muted, Loc.T("explorer.nav.no_folder"));
             }
             else
             {
-                // Collapse middle segments when deep so trailing segments always stay clickable.
                 var collapseMiddle = segments.Count > 5;
                 var startTail = collapseMiddle ? segments.Count - 3 : 1;
 
@@ -224,6 +228,7 @@ internal sealed partial class MidiExplorerPanel
             }
         }
         ImGui.EndChild();
+        ImGui.PopStyleColor();
         ImGui.PopStyleVar();
         if (ImGui.IsItemHovered() && ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left))
             this.EnterPathEditMode();
@@ -232,7 +237,7 @@ internal sealed partial class MidiExplorerPanel
         if (ImGuiComponents.IconButton("MidiPathEdit", FontAwesomeIcon.Edit, btnSize))
             this.EnterPathEditMode();
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("Type folder path directly (or double-click the breadcrumb bar)");
+            ImGui.SetTooltip(Loc.T("explorer.nav.path_edit_tip"));
     }
 
     private void DrawBreadcrumbButton(BreadcrumbSegment segment, int index)
@@ -280,7 +285,7 @@ internal sealed partial class MidiExplorerPanel
 
         this.viewMode = ExplorerViewMode.Folder;
         if (!this.browser.NavigateTo(target))
-            this.setStatusCallback($"Folder not found: {target}", true);
+            this.setStatusCallback(Loc.Tf("explorer.status.folder_not_found", target), true);
         else
             this.setStatusCallback(string.Empty, false);
     }
@@ -293,8 +298,10 @@ internal sealed partial class MidiExplorerPanel
         ImGui.PopFont();
 
         ImGui.SameLine(0f, 5f);
-        ImGui.SetNextItemWidth(230f);
-        ImGui.InputTextWithHint("##MidiExplorerSearch", "Search MIDI (space = multi-keyword)...", ref this.searchQuery, 128);
+        var availW = ImGui.GetContentRegionAvail().X;
+        var searchW = MathF.Min(PolyTheme.Px(220f), MathF.Max(PolyTheme.Px(120f), availW * 0.42f));
+        ImGui.SetNextItemWidth(searchW);
+        ImGui.InputTextWithHint("##MidiExplorerSearch", Loc.T("explorer.search.hint"), ref this.searchQuery, 128);
 
         if (!string.IsNullOrEmpty(this.searchQuery))
         {
@@ -306,35 +313,37 @@ internal sealed partial class MidiExplorerPanel
         ImGui.SameLine(0f, 10f);
         ImGui.BeginDisabled(this.viewMode != ExplorerViewMode.Folder);
         var includeSub = this.browser.IncludeSubfolders;
-        if (ImGui.Checkbox("Subfolders##MidiSubfolders", ref includeSub))
+        if (ImGui.Checkbox($"{Loc.T("explorer.subfolders")}##MidiSubfolders", ref includeSub))
             this.browser.SetIncludeSubfolders(includeSub);
         ImGui.EndDisabled();
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-            ImGui.SetTooltip("Recursively list .mid / .midi files under the current folder (up to 4,000 entries).");
+            ImGui.SetTooltip(Loc.T("explorer.subfolders_tip"));
 
         var entries = this.GetSortedFilteredEntries();
         ImGui.SameLine(0f, 12f);
         if (this.viewMode == ExplorerViewMode.Folder && this.browser.IsScanning)
         {
-            ImGui.TextColored(UiPalette.Warn, "Scanning subfolders...");
+            ImGui.TextColored(UiPalette.Warn, Loc.T("explorer.scanning"));
         }
         else
         {
             string statusText;
             if (this.viewMode == ExplorerViewMode.Folder)
             {
-                var baseCount = $"{this.browser.DirectoryCount} folders, {this.browser.MidiFileCount} MIDI";
-                var filterNote = !string.IsNullOrWhiteSpace(this.searchQuery) ? $" · {entries.Count} matched" : string.Empty;
-                var truncNote = this.browser.WasTruncated ? " (limit reached)" : string.Empty;
+                var baseCount = Loc.Tf("explorer.count.folder", this.browser.DirectoryCount, this.browser.MidiFileCount);
+                var filterNote = !string.IsNullOrWhiteSpace(this.searchQuery)
+                    ? Loc.Tf("explorer.count.matched", entries.Count)
+                    : string.Empty;
+                var truncNote = this.browser.WasTruncated ? Loc.T("explorer.count.limit") : string.Empty;
                 statusText = baseCount + filterNote + truncNote;
             }
             else if (this.viewMode == ExplorerViewMode.Favorites)
             {
-                statusText = $"{entries.Count} favorite(s)";
+                statusText = Loc.Tf("explorer.count.favorites", entries.Count);
             }
             else
             {
-                statusText = $"{entries.Count} recent";
+                statusText = Loc.Tf("explorer.count.recent", entries.Count);
             }
 
             ImGui.TextColored(UiPalette.Muted, statusText);

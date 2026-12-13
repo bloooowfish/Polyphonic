@@ -157,7 +157,7 @@ public sealed class InputCaptureService
                 this.controller.SelectChordSlot(firstHeldSlot);
         }
 
-        if (!this.configuration.LatchChords && this.wasAnyChordHeld && !anyChordHeld && this.configuration.DampOnChordChange)
+        if (!this.configuration.LatchChords && this.wasAnyChordHeld && !anyChordHeld && this.configuration.ChordTransition != ChordTransitionMode.Seamless)
             this.controller.TriggerSoftDamp();
 
         this.wasAnyChordHeld = anyChordHeld;
