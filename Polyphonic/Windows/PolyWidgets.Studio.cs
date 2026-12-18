@@ -229,10 +229,30 @@ internal static partial class PolyWidgets
             ? $"#{current.RowId}: {current.Name}"
             : current.Name;
 
+        var indentPx = PolyTheme.Px(12f);
+        var maxRowW = 0f;
+        for (var i = 0; i < instruments.Count; i++)
+        {
+            var inst = instruments[i];
+            var tagText = string.Create(CultureInfo.InvariantCulture, $"#{inst.RowId}");
+            var rowW = indentPx + ImGui.CalcTextSize(inst.Name).X + PolyTheme.Px(22f) + ImGui.CalcTextSize(tagText).X + PolyTheme.Px(8f);
+            if (rowW > maxRowW)
+                maxRowW = rowW;
+        }
+
+        var style = ImGui.GetStyle();
+        var minPopupW = MathF.Max(
+            width > 0f ? width : PolyTheme.Px(220f),
+            maxRowW + (style.WindowPadding.X * 2f) + style.ScrollbarSize + PolyTheme.Px(8f));
+        ImGui.SetNextWindowSizeConstraints(
+            new Vector2(minPopupW, 0f),
+            new Vector2(MathF.Max(minPopupW, PolyTheme.Px(560f)), float.MaxValue));
+
         ImGui.SetNextItemWidth(width > 0f ? width : -1f);
         var changed = false;
         if (ImGui.BeginCombo(id, preview, ImGuiComboFlags.HeightLarge))
         {
+            var isPopupAppearing = ImGui.IsWindowAppearing();
             var categories = Enum.GetValues<InstrumentCategory>();
             var firstGroup = true;
             for (var c = 0; c < categories.Length; c++)
@@ -270,19 +290,23 @@ internal static partial class PolyWidgets
                     var inst = groupItems[j];
                     var isSel = inst.RowId == selectedRowId;
                     var rowTag = string.Create(CultureInfo.InvariantCulture, $"#{inst.RowId}");
-                    ImGui.Indent(PolyTheme.Px(12f));
+                    ImGui.Indent(indentPx);
                     if (ImGui.Selectable($"{inst.Name}##InstOpt_{inst.RowId}", isSel))
                     {
                         nextRowId = inst.RowId;
                         changed = true;
                     }
                     if (isSel)
+                    {
                         ImGui.SetItemDefaultFocus();
+                        if (isPopupAppearing)
+                            ImGui.SetScrollHereY(0.5f);
+                    }
 
                     var itemMin = ImGui.GetItemRectMin();
                     var itemMax = ImGui.GetItemRectMax();
                     var tagSize = ImGui.CalcTextSize(rowTag);
-                    if (itemMax.X - itemMin.X > tagSize.X + ImGui.CalcTextSize(inst.Name).X + PolyTheme.Px(16f))
+                    if (itemMax.X - itemMin.X > tagSize.X + PolyTheme.Px(12f))
                     {
                         ImGui.GetWindowDrawList().AddText(
                             new Vector2(itemMax.X - tagSize.X - PolyTheme.Px(4f), itemMin.Y + ((itemMax.Y - itemMin.Y - tagSize.Y) * 0.5f)),
@@ -290,7 +314,7 @@ internal static partial class PolyWidgets
                             rowTag);
                     }
 
-                    ImGui.Unindent(PolyTheme.Px(12f));
+                    ImGui.Unindent(indentPx);
                 }
             }
 

@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Game.ClientState.Keys;
 using Polyphonic.Core;
@@ -14,6 +15,7 @@ public sealed class InputCaptureService
     private readonly Configuration configuration;
     private readonly IDispatchController controller;
     private readonly Dictionary<VirtualKey, bool> previousKeyState = new();
+    private readonly ConsumedKeyTracker consumedKeys = new();
     private readonly int[] activeKeyboardKeyMidis = new int[PitchConstants.NoteCount];
 
     private bool wasPerformingAndArmed;
@@ -30,6 +32,7 @@ public sealed class InputCaptureService
     public void ResetTracking()
     {
         this.previousKeyState.Clear();
+        this.consumedKeys.Clear();
         ReleaseAllHeldKeyboardKeys();
         this.wasPerformingAndArmed = false;
         this.wasAnyChordHeld = false;
@@ -47,6 +50,8 @@ public sealed class InputCaptureService
             ResetTracking();
             return;
         }
+
+        this.consumedKeys.PruneReleased(IsPhysicalKeyDown);
 
         var bridge = this.controller.NativeBridge;
         if (bridge.IsTextInputActive)
@@ -346,11 +351,12 @@ public sealed class InputCaptureService
         if (vk == this.configuration.Keybinds.ArmToggle)
             return;
 
-        if (IsKeyDownOnly(vk))
+        if (this.IsRawDalamudKeyDown(vk))
         {
             try
             {
                 PluginServices.KeyState?.SetRawValue(vk, 0);
+                this.consumedKeys.MarkConsumed(vk);
             }
             catch
             {
@@ -418,7 +424,10 @@ public sealed class InputCaptureService
         return isDown;
     }
 
-    private static bool IsKeyDownOnly(VirtualKey vk)
+    private bool IsKeyDownOnly(VirtualKey vk)
+        => this.consumedKeys.IsDown(vk, this.IsRawDalamudKeyDown(vk), IsPhysicalKeyDown);
+
+    private bool IsRawDalamudKeyDown(VirtualKey vk)
     {
         if (vk == VirtualKey.NO_KEY)
             return false;
@@ -436,4 +445,29 @@ public sealed class InputCaptureService
             return false;
         }
     }
+
+    private static bool IsPhysicalKeyDown(VirtualKey vk)
+    {
+        if (vk == VirtualKey.NO_KEY || !OperatingSystem.IsWindows())
+            return false;
+
+        var hwnd = GetForegroundWindow();
+        if (hwnd == 0)
+            return false;
+
+        _ = GetWindowThreadProcessId(hwnd, out var pid);
+        if (pid != (uint)Environment.ProcessId)
+            return false;
+
+        return (GetAsyncKeyState((int)vk) & 0x8000) != 0;
+    }
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    private static extern short GetAsyncKeyState(int vKey);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    private static extern nint GetForegroundWindow();
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    private static extern uint GetWindowThreadProcessId(nint hWnd, out uint lpdwProcessId);
 }

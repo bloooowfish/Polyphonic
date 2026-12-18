@@ -56,17 +56,17 @@ public static class InstrumentClassifier
         if (ContainsAny(combined, "electric guitar", "driveguitar", "cleanguitar", "muteguitar", "powerguitar", "fxguitar", "ギター", "기타"))
             return InstrumentCategory.ElectricGuitar;
 
-        if (ContainsAny(combined, "piano", "harp", "lute", "fiddle", "organ", "harpsichord", "celesta", "steelguitar", "pizzicato", "ピアノ", "ハープ", "リュート", "피아노", "하프", "류트"))
-            return InstrumentCategory.KeysAndPlucked;
-
-        if (ContainsAny(combined, "violin", "viola", "cello", "contrabass", "double bass", "string", "ヴァイオリン", "ヴィオラ", "チェロ", "コントラバス", "바이올린", "비올라", "첼로", "베이스"))
-            return InstrumentCategory.Strings;
-
         if (ContainsAny(combined, "flute", "oboe", "clarinet", "fife", "piccolo", "panpipe", "pan flute", "saxophone", "sax", "bassoon", "フルート", "オーボエ", "クラリネット", "サクソフォン", "サックス", "플루트", "오보에", "클라리넷", "색소폰"))
             return InstrumentCategory.Woodwinds;
 
         if (ContainsAny(combined, "trumpet", "trombone", "tuba", "horn", "flugel", "トランペット", "トロンボーン", "チューバ", "ホルン", "트럼펫", "트롬본", "튜바", "호른"))
             return InstrumentCategory.Brass;
+
+        if (ContainsAny(combined, "piano", "harp", "lute", "fiddle", "organ", "harpsichord", "celesta", "steelguitar", "pizzicato", "ピアノ", "ハープ", "リュート", "피아노", "하프", "류트"))
+            return InstrumentCategory.KeysAndPlucked;
+
+        if (ContainsAny(combined, "violin", "viola", "cello", "contrabass", "double bass", "string", "ヴァイオリン", "ヴィオラ", "チェロ", "コントラバス", "바이올린", "비올라", "첼로", "베이스"))
+            return InstrumentCategory.Strings;
 
         if (ContainsAny(combined, "drum", "cymbal", "timpani", "bongo", "snare", "perc", "taiko", "ドラム", "シンバル", "ティンパニ", "ボンゴ", "드럼", "심벌", "팀파니", "봉고"))
             return InstrumentCategory.Percussion;

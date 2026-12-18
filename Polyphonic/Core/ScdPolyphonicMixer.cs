@@ -146,10 +146,22 @@ public sealed class ScdPolyphonicMixer
                           sample.LoopEnd > sample.LoopStart &&
                           sample.LoopEnd < sample.Samples.Length;
 
-        var attackSamples = (isSustained && bank.ReleaseHintMs >= 60) ? 384f : 96f;
+        var attackSamples = (isSustained && bank.ReleaseHintMs >= 60) ? 384f : 48f;
         var tailFadeLen = (!loopSustain && sample.LoopEnd > sample.LoopStart)
             ? Math.Min(19200, sample.Samples.Length / 3)
             : Math.Min(960, Math.Max(64, sample.Samples.Length / 6));
+
+        var startPhase = (double)sample.AttackStartSample;
+        if (!isSustained && phaseStep < 0.85 && sample.FastAttackSample > sample.AttackStartSample)
+        {
+            var t = Math.Clamp((0.85 - phaseStep) / 0.50, 0.0, 1.0);
+            startPhase = sample.AttackStartSample + ((sample.FastAttackSample - sample.AttackStartSample) * t);
+        }
+
+        var maxStartSample = loopSustain
+            ? Math.Max(0, sample.LoopStart - 1)
+            : Math.Max(0, sample.Samples.Length - 2);
+        startPhase = Math.Clamp(startPhase, 0.0, maxStartSample);
 
         var voice = new Voice
         {
@@ -158,7 +170,7 @@ public sealed class ScdPolyphonicMixer
             IsSustained = isSustained,
             StartedMs = nowMs,
             Sample = sample,
-            Phase = 0.0,
+            Phase = startPhase,
             PhaseStep = phaseStep,
             LoopSustain = loopSustain,
             GainL = gainL,

@@ -2,12 +2,83 @@ using System.Buffers.Binary;
 
 namespace Polyphonic.Core;
 
-public sealed class ScdWaveSample(float[] samples, int sampleRate, int loopStart, int loopEnd)
+public sealed class ScdWaveSample
 {
-    public float[] Samples { get; } = samples;
-    public int SampleRate { get; } = sampleRate;
-    public int LoopStart { get; } = loopStart;
-    public int LoopEnd { get; } = loopEnd;
+    public ScdWaveSample(float[] samples, int sampleRate, int loopStart, int loopEnd)
+    {
+        this.Samples = samples;
+        this.SampleRate = sampleRate;
+        this.LoopStart = loopStart;
+        this.LoopEnd = loopEnd;
+        (this.AttackStartSample, this.FastAttackSample) = ComputeAttackOffsets(samples, sampleRate, loopStart);
+    }
+
+    public float[] Samples { get; }
+    public int SampleRate { get; }
+    public int LoopStart { get; }
+    public int LoopEnd { get; }
+    public int AttackStartSample { get; }
+    public int FastAttackSample { get; }
+
+    private static (int AttackStart, int FastAttack) ComputeAttackOffsets(float[] samples, int sampleRate, int loopStart)
+    {
+        if (samples.Length < 32)
+            return (0, 0);
+
+        var peak = 0f;
+        for (var i = 0; i < samples.Length; i++)
+        {
+            var abs = MathF.Abs(samples[i]);
+            if (abs > peak)
+                peak = abs;
+        }
+
+        if (peak < 0.001f)
+            return (0, 0);
+
+        var scanLimit = (loopStart > 16 && loopStart < samples.Length)
+            ? loopStart
+            : Math.Min(samples.Length / 2, Math.Max(64, sampleRate / 2));
+
+        var silenceThresh = MathF.Max(0.003f, peak * 0.02f);
+        var attackStart = 0;
+        for (var i = 0; i < scanLimit; i++)
+        {
+            if (MathF.Abs(samples[i]) >= silenceThresh)
+            {
+                attackStart = SnapToPreviousZeroCrossing(samples, i, minIndex: 0, maxBacktrack: 64);
+                break;
+            }
+        }
+
+        var fastThresh = MathF.Max(0.015f, peak * 0.12f);
+        var fastAttack = attackStart;
+        for (var i = attackStart; i < scanLimit; i++)
+        {
+            if (MathF.Abs(samples[i]) >= fastThresh)
+            {
+                fastAttack = SnapToPreviousZeroCrossing(samples, i, minIndex: attackStart, maxBacktrack: 64);
+                break;
+            }
+        }
+
+        return (attackStart, fastAttack);
+    }
+
+    private static int SnapToPreviousZeroCrossing(float[] samples, int hitIndex, int minIndex, int maxBacktrack)
+    {
+        var floor = Math.Max(minIndex, hitIndex - maxBacktrack);
+        for (var j = hitIndex; j > floor; j--)
+        {
+            if ((samples[j] >= 0f && samples[j - 1] <= 0f) ||
+                (samples[j] <= 0f && samples[j - 1] >= 0f))
+            {
+                return j;
+            }
+        }
+
+        return Math.Max(minIndex, hitIndex - 16);
+    }
 }
 
 public sealed record ScdKeyZone(

@@ -244,6 +244,32 @@ public sealed class ScdAudioEngineTests
     }
 
     [Fact]
+    public void ScdPolyphonicMixer_LowPitchWithLeadingSilence_ProducesImmediateAudioInFirstBuffer()
+    {
+        // Build a 48 kHz sample with 2400 samples (50 ms) of leading silence before the transient.
+        var samples = new float[9600];
+        for (var i = 2400; i < samples.Length; i++)
+            samples[i] = 0.7f * MathF.Sin((i - 2400) * 0.08f);
+
+        var wave = new ScdWaveSample(samples, 48000, loopStart: 0, loopEnd: 0);
+        Assert.True(wave.AttackStartSample >= 2336);
+        Assert.True(wave.FastAttackSample >= wave.AttackStartSample);
+
+        var zone = new ScdKeyZone(WaveIndex: 0, RootNote: 24, MinNote: 0, MaxNote: 60, LoopEnabled: false, Volume: 1.0f);
+        var bank = new ScdInstrumentBank("sound/instruments/001grandpiano.scd", 1.0f, 0, [wave], [zone]);
+        var mixer = new ScdPolyphonicMixer { MaxPolyphonyVoices = 32, MasterGain = 1.0f };
+
+        // Play A0 (wireNote = -3, phaseStep ~ 0.21x). Without attack offset skipping, 50 ms * ~4.76 = ~238 ms of silence!
+        mixer.PlayVoice(1 << 8 | 21, bank, wireNote: -3, volume: 1.0f, isSustained: false, nowMs: 100.0);
+
+        var firstBuffer = new short[384 * 2]; // First 8 ms buffer
+        mixer.RenderInterleavedInt16(firstBuffer);
+
+        var peak = firstBuffer.Max(s => Math.Abs((int)s));
+        Assert.True(peak > 500, $"Expected audible attack within first 8 ms at A0, got peak={peak}");
+    }
+
+    [Fact]
     public void Configuration_Sanitize_ValidatesLocalAudioBackendAndPolyphonyBounds()
     {
         var cfg = new Configuration
